@@ -32,7 +32,7 @@ class RecognitionResult:
 class ASLClassifier:
     """Robust geometric and heuristic classifier for real-time sign recognition."""
 
-    def __init__(self, model_dir: Optional[str] = None, stability_threshold: int = 2):
+    def __init__(self, model_dir: Optional[str] = None, stability_threshold: int = 3):
         self.feature_engineer = FeatureEngineer()
         self.stability_threshold = stability_threshold
         self._history: List[str] = []
@@ -86,7 +86,7 @@ class ASLClassifier:
         phalanx_align = float(np.dot(v_prox, v_dist) / (norm_prox * norm_dist)) if (norm_prox > 1e-5 and norm_dist > 1e-5) else 0.0
 
         # Straightness condition: chord ratio > 0.60 (curled in fist is < 0.40), straight PIP joint, and aligned distal phalanx
-        is_straight = (straight_ratio > 0.60) and (pip_angle > 115.0 or straight_ratio > 0.70 or ext_score > 0.48) and (phalanx_align > 0.35)
+        is_straight = (straight_ratio > 0.60) and (pip_angle > 110.0 or (straight_ratio > 0.72 and ext_score > 0.58)) and (phalanx_align > 0.30)
 
         # Orientation condition: pointing outward along hand axis and upright in image plane
         is_upright = (d_tip_wrist > d_pip_wrist * 0.95) and (proj_tip > -0.06) and y_upright
@@ -188,8 +188,8 @@ class ASLClassifier:
             candidates.append(("G", 0.80))
             candidates.append(("P", 0.75))
 
-        # 'H' (Index and Middle fingers pointing horizontally sideways parallel together)
-        elif index_horizontal and middle_horizontal and not ring_up and not pinky_up:
+        # 'H' (Index and Middle fingers extended & pointing horizontally sideways parallel together)
+        elif index_horizontal and middle_horizontal and not ring_up and not pinky_up and not index_hooked:
             candidates.append(("H", 0.96))
             candidates.append(("G", 0.82))
 
@@ -211,6 +211,12 @@ class ASLClassifier:
             candidates.append(("F", 0.96))
             candidates.append(("OKAY", 0.96))
             candidates.append(("9", 0.92))
+
+        # === 3B.2. INDEX + PINKY EXCEPTION: 'I LOVE YOU' ===
+        # Index and Pinky extended UP, while Middle and Ring fingers are curled (ext[2] < 0.62 and ext[3] < 0.62)
+        elif (index_up or ext[1] > 0.50) and (pinky_up or ext[4] > 0.50) and ext[2] < 0.62 and ext[3] < 0.62:
+            candidates.append(("I LOVE YOU", 0.97))
+            candidates.append(("Y", 0.82))
 
         # === 3C. CATEGORICAL BRANCHING BY EXTENDED FINGER COUNT (up_count) ===
         # --- FOUR FINGERS UP (Index, Middle, Ring, Pinky) ---
@@ -248,6 +254,9 @@ class ASLClassifier:
             elif thumb_extended and index_up and pinky_up and not middle_up and not ring_up:
                 candidates.append(("I LOVE YOU", 0.97))
                 candidates.append(("Y", 0.82))
+            elif index_up and pinky_up and not middle_up and not ring_up:
+                candidates.append(("I LOVE YOU", 0.97))
+                candidates.append(("Y", 0.82))
             else:
                 candidates.append(("W", 0.88))
                 candidates.append(("3", 0.82))
@@ -255,8 +264,8 @@ class ASLClassifier:
         # --- TWO FINGERS UP ---
         elif up_count == 2:
             if index_up and middle_up and not ring_up and not pinky_up:
-                # Crossed fingers test for 'R'
-                is_crossed = (pts[8][0] > pts[12][0] + 0.01) if handedness == "Right" else (pts[8][0] < pts[12][0] - 0.01)
+                # Crossed fingers test for 'R' (Index tip and Middle tip crossed)
+                is_crossed = (d_t8_t12 < 0.50) and ((pts[8][0] > pts[12][0] + 0.015) if handedness == "Right" else (pts[8][0] < pts[12][0] - 0.015))
                 if is_crossed:
                     candidates.append(("R", 0.96))
                     candidates.append(("U", 0.85))
@@ -284,19 +293,17 @@ class ASLClassifier:
                         candidates.append(("V", 0.96))
                         candidates.append(("2", 0.92))
                         candidates.append(("U", 0.80))
-            elif thumb_extended and pinky_up and not index_up and not middle_up and not ring_up:
+            elif pinky_up and not index_up and not middle_up and not ring_up:
                 candidates.append(("Y", 0.96))
                 candidates.append(("I LOVE YOU", 0.82))
-            elif thumb_extended and index_up and pinky_up and not middle_up and not ring_up:
+            elif index_up and pinky_up and not middle_up and not ring_up:
                 candidates.append(("I LOVE YOU", 0.97))
                 candidates.append(("Y", 0.82))
-            elif thumb_extended and index_up and not middle_up and not ring_up and not pinky_up:
+            elif index_up and not middle_up and not ring_up and not pinky_up:
                 candidates.append(("L", 0.96))
                 candidates.append(("D", 0.80))
             else:
-                candidates.append(("V", 0.85))
-                candidates.append(("PEACE", 0.85))
-                candidates.append(("2", 0.80))
+                candidates.append(("UNKNOWN", 0.30))
 
         # --- ONE FINGER UP ---
         elif up_count == 1:

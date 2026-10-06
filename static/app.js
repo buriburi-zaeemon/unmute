@@ -1890,8 +1890,8 @@ class UnmuteApp {
   startStreamingLoop() {
     const offscreen = document.createElement("canvas");
     const offCtx = offscreen.getContext("2d");
-    offscreen.width = 320;
-    offscreen.height = 240;
+    offscreen.width = 640;
+    offscreen.height = 480;
 
     let isProcessingFrame = false;
 
@@ -1918,7 +1918,7 @@ class UnmuteApp {
 
           try {
             offCtx.drawImage(this.video, 0, 0, offscreen.width, offscreen.height);
-            const base64Data = offscreen.toDataURL("image/jpeg", 0.60);
+            const base64Data = offscreen.toDataURL("image/jpeg", 0.80);
 
             const res = await fetch("/api/predict-frame", {
               method: "POST",
@@ -1951,6 +1951,8 @@ class UnmuteApp {
   }
 
   handlePredictionResult(data) {
+    const now = Date.now();
+
     if (!data.has_hands) {
       this.hasHands = false;
       this.latestLandmarks = null;
@@ -1958,9 +1960,22 @@ class UnmuteApp {
       this.floatingBadge.style.display = "none";
       this.activeLetterBadge.textContent = "_";
       this.activeLetterConf.textContent = "0%";
+
+      if (!this.handDisappearedTime) {
+        this.handDisappearedTime = now;
+      }
+
+      // Reset hand presence lock ONLY after hand is missing continuously for at least 600ms
+      if (now - this.handDisappearedTime >= 600) {
+        this.hasCommittedInCurrentHandPresence = false;
+        this.lastCommittedSignName = null;
+        this.lastCommittedConf = 0;
+      }
       return;
     }
 
+    // Hand detected! Reset disappearance timer
+    this.handDisappearedTime = null;
     this.hasHands = true;
     this.latestLandmarks = data.landmarks || null;
     if (this.hudHand) this.hudHand.textContent = data.handedness || "Right";
@@ -1992,7 +2007,29 @@ class UnmuteApp {
         this.renderConfidenceList(data.top_predictions);
       }
 
-      if (isStable && conf >= this.activeConfidenceThreshold) {
+      const timeSinceLastCommit = now - (this.lastCommittedTime || 0);
+
+      // Upgrade/replace transient hand-entry motion commits with target stable signs
+      if (this.hasCommittedInCurrentHandPresence) {
+        if (timeSinceLastCommit < 2000 && isStable && sign !== this.lastCommittedSignName) {
+          const isPrevSingleLetter = (this.lastCommittedSignName && this.lastCommittedSignName.length === 1);
+          const isNewPhraseOrHigherConf = (signType === "phrase" || sign.length > 1 || conf > (this.lastCommittedConf + 0.15));
+
+          if (isPrevSingleLetter && isNewPhraseOrHigherConf && conf >= 0.60) {
+            this.replaceLastCommittedWord(sign);
+            this.lastCommittedSignName = sign;
+            this.lastCommittedConf = conf;
+            this.lastCommittedTime = now;
+          }
+        }
+        return;
+      }
+
+      if (isStable && conf >= Math.max(this.activeConfidenceThreshold, 0.45)) {
+        this.hasCommittedInCurrentHandPresence = true;
+        this.lastCommittedSignName = sign;
+        this.lastCommittedConf = conf;
+        this.lastCommittedTime = now;
         this.accumulateSign(sign, signType);
       }
     }
@@ -2065,27 +2102,53 @@ class UnmuteApp {
 
   // ================= SENTENCE COMPOSITION & ACCUMULATOR =================
   accumulateSign(sign, signType) {
-    const now = Date.now();
-    if (sign === this.lastCommittedSign && now - this.lastCommittedTime < 1100) {
-      return;
-    }
-
-    this.lastCommittedSign = sign;
-    this.lastCommittedTime = now;
+    // Ignore UNKNOWN or invalid signs
+    if (!sign || sign === "UNKNOWN") return;
 
     if (sign === "SPACE") {
       this.appendChar(" ");
     } else if (sign === "BACKSPACE" || sign === "CLEAR") {
       this.backspace();
-    } else if (signType === "phrase") {
+    } else {
+      if (this.composedSentence === "Show a sign to begin translating...") {
+        this.composedSentence = "";
+      }
       if (this.composedSentence && !this.composedSentence.endsWith(" ")) {
         this.composedSentence += " ";
       }
       this.composedSentence += sign + " ";
       this.updateSentenceUI();
-    } else {
-      this.appendChar(sign);
     }
+  }
+
+  replaceLastCommittedWord(newSign) {
+    const oldSign = this.lastCommittedSignName;
+    if (!this.composedSentence || this.composedSentence === "Show a sign to begin translating...") {
+      this.composedSentence = newSign + " ";
+      this.updateSentenceUI();
+      return;
+    }
+
+    let text = this.composedSentence.trimEnd();
+
+    if (oldSign) {
+      const oldSignTrimmed = oldSign.trim();
+      if (text.endsWith(oldSignTrimmed)) {
+        const prefix = text.slice(0, text.length - oldSignTrimmed.length).trimEnd();
+        this.composedSentence = (prefix ? prefix + " " : "") + newSign + " ";
+        this.updateSentenceUI();
+        return;
+      }
+    }
+
+    // Fallback: strip last space-delimited word if oldSign does not match exact tail
+    const lastSpace = text.lastIndexOf(" ");
+    if (lastSpace !== -1) {
+      this.composedSentence = text.substring(0, lastSpace + 1) + newSign + " ";
+    } else {
+      this.composedSentence = newSign + " ";
+    }
+    this.updateSentenceUI();
   }
 
   appendChar(char) {
