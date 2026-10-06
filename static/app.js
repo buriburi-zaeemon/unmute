@@ -665,11 +665,13 @@ function getCanonicalLandmarks(sign) {
         [mx + 0.04, my + 0.02, mz + 0.12]
       ];
     } else if (type === "touch_thumb") {
+      const targetPadX = 0.38 + (mcpIdx - 1) * 0.03;
+      const targetPadY = 0.54 + (mcpIdx - 1) * 0.02;
       return [
         [mx, my, mz],
-        [mx - 0.04, my - 0.07, mz + 0.05],
-        [mx - 0.08, my - 0.04, mz + 0.08],
-        [0.38, 0.54, 0.10]
+        [mx - 0.03, my - 0.05, mz + 0.04],
+        [mx - 0.05, my - 0.02, mz + 0.07],
+        [targetPadX, targetPadY, 0.09]
       ];
     } else if (type === "cross") {
       return [
@@ -748,16 +750,16 @@ function getCanonicalLandmarks(sign) {
 
   switch (s) {
     case "A": thumbT = "side_up"; break;
-    case "B": thumbT = "flat_across"; idxT = midT = ringT = pnkT = "up"; break;
+    case "B": thumbT = "flat_across"; idxT = midT = ringT = pnkT = "up"; idxSpread = -0.02; midSpread = 0.0; ringSpread = 0.02; pnkSpread = 0.04; break;
     case "C": thumbT = "curve_c"; idxT = midT = ringT = pnkT = "curve"; break;
-    case "D": thumbT = "touch_thumb"; idxT = "up"; midT = ringT = pnkT = "touch_thumb"; break;
+    case "D": thumbT = "pinch_index"; idxT = "up"; midT = ringT = pnkT = "touch_thumb"; break;
     case "E": thumbT = "flat_across"; idxT = midT = ringT = pnkT = "curl"; break;
     case "F": thumbT = "pinch_index"; idxT = "touch_thumb"; midT = ringT = pnkT = "up"; midSpread = -0.04; ringSpread = 0.0; pnkSpread = 0.04; break;
     case "G": thumbT = "side_horiz"; idxT = "side"; break;
     case "H": thumbT = "folded"; idxT = "side"; midT = "side"; break;
     case "I": thumbT = "across_knuckles"; pnkT = "up"; break;
     case "J": thumbT = "across_knuckles"; pnkT = "up"; break;
-    case "K": thumbT = "between_k"; idxT = "up"; midT = "up"; idxSpread = -0.06; midSpread = 0.04; break;
+    case "K": thumbT = "between_k"; idxT = "up"; midT = "up"; idxSpread = -0.05; midSpread = 0.03; break;
     case "L": thumbT = "extended_left"; idxT = "up"; break;
     case "M": thumbT = "tuck_3"; break;
     case "N": thumbT = "tuck_2"; break;
@@ -767,27 +769,36 @@ function getCanonicalLandmarks(sign) {
     case "R": thumbT = "folded"; idxT = "cross"; midT = "up"; break;
     case "S": thumbT = "across_knuckles"; break;
     case "T": thumbT = "tuck_1"; break;
-    case "U": thumbT = "folded"; idxT = "up"; midT = "up"; break;
+    case "U": thumbT = "folded"; idxT = "up"; midT = "up"; idxSpread = -0.01; midSpread = 0.01; break;
     case "V": case "PEACE": thumbT = "folded"; idxT = "up"; midT = "up"; idxSpread = -0.08; midSpread = 0.08; break;
     case "W": thumbT = "folded"; idxT = "up"; midT = "up"; ringT = "up"; idxSpread = -0.08; midSpread = 0.0; ringSpread = 0.08; break;
     case "X": thumbT = "folded"; idxT = "hook"; break;
     case "Y": thumbT = "extended_left"; pnkT = "up"; pnkSpread = 0.12; break;
     case "Z": thumbT = "folded"; idxT = "up"; break;
-    case "I LOVE YOU": thumbT = "extended_left"; idxT = "up"; pnkT = "up"; pnkSpread = 0.08; break;
+    case "I LOVE YOU": thumbT = "extended_left"; idxT = "up"; pnkT = "up"; pnkSpread = 0.10; break;
     case "THUMBS UP": thumbT = "thumbs_up"; break;
     case "THUMBS DOWN": thumbT = "thumbs_down"; break;
-    case "STOP": case "5": thumbT = "extended_left"; idxT = midT = ringT = pnkT = "up"; idxSpread = -0.08; midSpread = -0.02; ringSpread = 0.04; pnkSpread = 0.10; break;
+    case "STOP": thumbT = "extended_left"; idxT = midT = ringT = pnkT = "up"; idxSpread = -0.02; midSpread = 0.0; ringSpread = 0.02; pnkSpread = 0.04; break;
     case "0": thumbT = "curve_o"; idxT = midT = ringT = pnkT = "touch_thumb"; break;
     case "1": thumbT = "folded"; idxT = "up"; break;
     case "2": thumbT = "folded"; idxT = "up"; midT = "up"; idxSpread = -0.06; midSpread = 0.06; break;
     case "3": thumbT = "extended_left"; idxT = "up"; midT = "up"; idxSpread = -0.04; midSpread = 0.04; break;
     case "4": thumbT = "flat_across"; idxT = midT = ringT = pnkT = "up"; idxSpread = -0.08; midSpread = -0.02; ringSpread = 0.04; pnkSpread = 0.10; break;
-    case "6": thumbT = "touch_pinky"; idxT = midT = ringT = "up"; pnkT = "touch_thumb"; break;
-    case "7": thumbT = "touch_ring"; idxT = midT = pnkT = "up"; ringT = "touch_thumb"; break;
-    case "8": thumbT = "touch_middle"; idxT = ringT = pnkT = "up"; midT = "touch_thumb"; break;
-    case "9": case "OKAY": thumbT = "pinch_index"; idxT = "touch_thumb"; midT = ringT = pnkT = "up"; break;
-    case "HELLO": case "THANK YOU": case "YES": case "NO": case "PLEASE":
-      thumbT = "extended_left"; idxT = midT = ringT = pnkT = "up"; break;
+    case "5": thumbT = "extended_left"; idxT = midT = ringT = pnkT = "up"; idxSpread = -0.08; midSpread = -0.02; ringSpread = 0.04; pnkSpread = 0.10; break;
+    case "6": thumbT = "touch_pinky"; idxT = midT = ringT = "up"; pnkT = "touch_thumb"; idxSpread = -0.04; midSpread = 0.0; ringSpread = 0.04; break;
+    case "7": thumbT = "touch_ring"; idxT = midT = pnkT = "up"; ringT = "touch_thumb"; idxSpread = -0.04; midSpread = 0.0; pnkSpread = 0.06; break;
+    case "8": thumbT = "touch_middle"; idxT = ringT = pnkT = "up"; midT = "touch_thumb"; idxSpread = -0.06; ringSpread = 0.02; pnkSpread = 0.06; break;
+    case "9": case "OKAY": thumbT = "pinch_index"; idxT = "touch_thumb"; midT = ringT = pnkT = "up"; midSpread = -0.04; ringSpread = 0.0; pnkSpread = 0.05; break;
+    case "HELLO":
+      thumbT = "extended_left"; idxT = midT = ringT = pnkT = "up"; idxSpread = -0.06; midSpread = 0.0; ringSpread = 0.06; pnkSpread = 0.12; break;
+    case "THANK YOU":
+      thumbT = "flat_across"; idxT = midT = ringT = pnkT = "up"; idxSpread = -0.02; midSpread = 0.0; ringSpread = 0.02; pnkSpread = 0.04; break;
+    case "YES":
+      thumbT = "across_knuckles"; idxT = midT = ringT = pnkT = "curl"; break;
+    case "NO":
+      thumbT = "touch_middle"; idxT = midT = "touch_thumb"; ringT = pnkT = "curl"; break;
+    case "PLEASE":
+      thumbT = "flat_across"; idxT = midT = ringT = pnkT = "up"; idxSpread = -0.03; midSpread = 0.0; ringSpread = 0.03; pnkSpread = 0.06; break;
     default:
       thumbT = "side_up"; idxT = "up"; midT = "up"; ringT = "up"; pnkT = "up";
   }
@@ -850,6 +861,168 @@ function interpolate3DLandmarks(lmsA, lmsB, t) {
       (ptA[2] || 0) + ((ptB[2] || 0) - (ptA[2] || 0)) * clampedT
     ];
   });
+}
+
+// ================= 3D PROCEDURAL & KEYFRAMED SIGN ANIMATIONS =================
+// Generates accurate anatomical motion paths for dynamic ASL gestures
+// (HELLO, THANK YOU, YES, NO, PLEASE, J, Z) and smooth organic transitions for static letters & numbers
+function getSignKeyframedLandmarks(signName, t, neutralLms, targetLms) {
+  const s = (signName || "A").toUpperCase().trim();
+  const wrist = targetLms[0] || [0.50, 0.84, 0.0];
+  const copyLms = (src) => src.map(pt => [pt[0], pt[1], pt[2] || 0]);
+
+  // 1. HELLO: Side-to-side wrist-pivot waving oscillation (2 cycles)
+  if (s === "HELLO") {
+    const lms = copyLms(targetLms);
+    const waveAngle = Math.sin(t * Math.PI * 4) * 0.22;
+    const cosA = Math.cos(waveAngle);
+    const sinA = Math.sin(waveAngle);
+    const wx = wrist[0], wy = wrist[1];
+    return lms.map((pt, i) => {
+      if (i === 0) return pt;
+      const dx = pt[0] - wx;
+      const dy = pt[1] - wy;
+      const flutter = Math.sin(t * Math.PI * 4 + i * 0.2) * 0.015;
+      return [
+        wx + dx * cosA - dy * sinA + flutter,
+        wy + dx * sinA + dy * cosA,
+        pt[2] + Math.sin(t * Math.PI * 4) * 0.03
+      ];
+    });
+  }
+
+  // 2. THANK YOU: Hand moves from chin/mouth outward and forward towards recipient
+  if (s === "THANK YOU") {
+    const lms = copyLms(targetLms);
+    let forwardT = 0;
+    if (t < 0.20) {
+      forwardT = 0;
+    } else if (t < 0.70) {
+      forwardT = 0.5 - 0.5 * Math.cos(((t - 0.20) / 0.50) * Math.PI);
+    } else {
+      forwardT = 0.5 + 0.5 * Math.cos(((t - 0.70) / 0.30) * Math.PI);
+    }
+    const dy = -0.08 + forwardT * 0.16;
+    const dz = -0.06 + forwardT * 0.22;
+    return lms.map((pt, i) => {
+      const tipBonus = (i % 4 === 0 && i > 0) ? forwardT * 0.05 : 0;
+      return [
+        pt[0],
+        pt[1] + dy + tipBonus * 0.5,
+        pt[2] + dz + tipBonus
+      ];
+    });
+  }
+
+  // 3. YES: Closed fist nodding up and down like a head nod (2 distinct nods)
+  if (s === "YES") {
+    const lms = copyLms(targetLms);
+    const nodFactor = Math.sin(t * Math.PI * 4);
+    const nodY = Math.max(0, nodFactor) * 0.07;
+    const nodPitch = Math.max(0, nodFactor) * 0.12;
+    const wy = wrist[1];
+    return lms.map((pt, i) => {
+      if (i === 0) return pt;
+      const relY = pt[1] - wy;
+      return [
+        pt[0],
+        pt[1] + nodY,
+        pt[2] + relY * nodPitch
+      ];
+    });
+  }
+
+  // 4. NO: Index and Middle fingers double-snapping shut onto thumb pad
+  if (s === "NO") {
+    const lms = copyLms(targetLms);
+    const snapT = Math.sin(t * Math.PI * 4);
+    const openOffset = Math.max(0, snapT) * 0.08;
+    return lms.map((pt, i) => {
+      if ((i >= 6 && i <= 8) || (i >= 10 && i <= 12)) {
+        return [pt[0], pt[1] - openOffset, pt[2] + openOffset * 0.5];
+      }
+      return pt;
+    });
+  }
+
+  // 5. PLEASE: Flat open hand tracing circular motion on chest
+  if (s === "PLEASE") {
+    const lms = copyLms(targetLms);
+    const radius = 0.045;
+    const cx = Math.cos(t * Math.PI * 2) * radius;
+    const cy = Math.sin(t * Math.PI * 2) * radius;
+    return lms.map(pt => [pt[0] + cx, pt[1] + cy, pt[2]]);
+  }
+
+  // 6. 'J': Pinky finger traces J hook in the air
+  if (s === "J") {
+    const lms = copyLms(targetLms);
+    let jX = 0, jY = 0;
+    if (t < 0.40) {
+      const u = t / 0.40;
+      jY = u * 0.10;
+    } else if (t < 0.75) {
+      const u = (t - 0.40) / 0.35;
+      const ang = u * Math.PI;
+      jX = -Math.sin(ang) * 0.08;
+      jY = 0.10 - (1 - Math.cos(ang)) * 0.04;
+    } else {
+      const u = (t - 0.75) / 0.25;
+      jX = -0.08 * (1 - u);
+      jY = 0.02 * (1 - u);
+    }
+    return lms.map((pt, i) => {
+      if (i >= 18 && i <= 20) {
+        return [pt[0] + jX, pt[1] + jY, pt[2]];
+      }
+      return [pt[0] + jX * 0.3, pt[1] + jY * 0.3, pt[2]];
+    });
+  }
+
+  // 7. 'Z': Index fingertip traces 3-stroke Z in the air
+  if (s === "Z") {
+    const lms = copyLms(targetLms);
+    let zX = 0, zY = 0;
+    if (t < 0.30) {
+      const u = t / 0.30;
+      zX = -0.06 + u * 0.12;
+      zY = -0.06;
+    } else if (t < 0.65) {
+      const u = (t - 0.30) / 0.35;
+      zX = 0.06 - u * 0.12;
+      zY = -0.06 + u * 0.12;
+    } else if (t < 0.90) {
+      const u = (t - 0.65) / 0.25;
+      zX = -0.06 + u * 0.12;
+      zY = 0.06;
+    } else {
+      const u = (t - 0.90) / 0.10;
+      zX = 0.06 - u * 0.12;
+      zY = 0.06 - u * 0.12;
+    }
+    return lms.map((pt, i) => {
+      if (i >= 6 && i <= 8) {
+        return [pt[0] + zX, pt[1] + zY, pt[2]];
+      }
+      return [pt[0] + zX * 0.25, pt[1] + zY * 0.25, pt[2]];
+    });
+  }
+
+  // 8. Static Signs (A-Z, 0-9, I LOVE YOU, STOP, etc.):
+  let blend = 0;
+  if (t < 0.30) {
+    const u = t / 0.30;
+    blend = 0.5 - 0.5 * Math.cos(u * Math.PI);
+  } else if (t < 0.75) {
+    blend = 1.0;
+  } else {
+    const u = (t - 0.75) / 0.25;
+    blend = 0.5 + 0.5 * Math.cos(u * Math.PI);
+  }
+
+  const baseLms = interpolate3DLandmarks(neutralLms, targetLms, blend);
+  const breath = (blend > 0.8) ? Math.sin(t * Math.PI * 4) * 0.003 : 0;
+  return baseLms.map(pt => [pt[0], pt[1] + breath, pt[2]]);
 }
 
 // ================= THREE.JS REAL 3D HAND VISUALIZER =================
@@ -1197,14 +1370,13 @@ class ThreeHandVisualizer {
       }
 
       if (this.isAnimating && this.targetLms && this.neutralLms) {
-        const elapsed = (now - this.animStartTime) % 2000;
-        const phase = elapsed / 2000;
-        const u = 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);
-        if (typeof interpolate3DLandmarks === 'function') {
-          const lmsInterp = interpolate3DLandmarks(this.neutralLms, this.targetLms, u);
-          const pts3D = this.to3DCoords(lmsInterp);
-          this.updateMeshes(pts3D);
-        }
+        const elapsed = (now - this.animStartTime) % 2200;
+        const phase = elapsed / 2200;
+        const lmsInterp = (typeof getSignKeyframedLandmarks === "function")
+          ? getSignKeyframedLandmarks(this.activeSign, phase, this.neutralLms, this.targetLms)
+          : interpolate3DLandmarks(this.neutralLms, this.targetLms, 0.5 - 0.5 * Math.cos(phase * Math.PI * 2));
+        const pts3D = this.to3DCoords(lmsInterp);
+        this.updateMeshes(pts3D);
       }
 
       this.render();
@@ -2013,9 +2185,9 @@ class UnmuteApp {
       if (this.hasCommittedInCurrentHandPresence) {
         if (timeSinceLastCommit < 2000 && isStable && sign !== this.lastCommittedSignName) {
           const isPrevSingleLetter = (this.lastCommittedSignName && this.lastCommittedSignName.length === 1);
-          const isNewPhraseOrHigherConf = (signType === "phrase" || sign.length > 1 || conf > (this.lastCommittedConf + 0.15));
+          const isTargetStrongPhrase = (signType === "phrase" && conf >= 0.85);
 
-          if (isPrevSingleLetter && isNewPhraseOrHigherConf && conf >= 0.60) {
+          if (isPrevSingleLetter && isTargetStrongPhrase) {
             this.replaceLastCommittedWord(sign);
             this.lastCommittedSignName = sign;
             this.lastCommittedConf = conf;
@@ -2694,8 +2866,9 @@ class UnmuteApp {
       if (!this.practiceAnimActive) return;
       const elapsed = (now - this.practiceAnimStartTime) % cycleDuration;
       const t = elapsed / cycleDuration;
-      const easeT = 0.5 - 0.5 * Math.cos(t * Math.PI * 2);
-      const currentLms = interpolate3DLandmarks(neutralLms, targetLms, easeT);
+      const currentLms = (typeof getSignKeyframedLandmarks === "function")
+        ? getSignKeyframedLandmarks(targetSign, t, neutralLms, targetLms)
+        : interpolate3DLandmarks(neutralLms, targetLms, 0.5 - 0.5 * Math.cos(t * Math.PI * 2));
 
       this.renderPractice3D(currentLms);
       this.practiceAnimReqId = requestAnimationFrame(animStep);
@@ -2851,8 +3024,9 @@ class UnmuteApp {
       if (!this.modalAnimActive) return;
       const elapsed = (now - this.modalAnimStartTime) % cycleDuration;
       const t = elapsed / cycleDuration;
-      const easeT = 0.5 - 0.5 * Math.cos(t * Math.PI * 2);
-      const currentLms = interpolate3DLandmarks(neutralLms, targetLms, easeT);
+      const currentLms = (typeof getSignKeyframedLandmarks === "function")
+        ? getSignKeyframedLandmarks(this.activeInspectedSign, t, neutralLms, targetLms)
+        : interpolate3DLandmarks(neutralLms, targetLms, 0.5 - 0.5 * Math.cos(t * Math.PI * 2));
 
       if (this.modalSignCanvas) {
         renderReferenceSkeleton(this.modalSignCanvas, currentLms, {
