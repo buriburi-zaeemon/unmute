@@ -18,7 +18,8 @@ package "Frontend Web Application (Browser Client)" {
     - Translucent Cybernetic Palm Plate
     - Three.js OrbitControls (360° Drag, Zoom & Pan)
     - Smooth Camera Preset Glides (Front, Side, Top, Orbit)
-    - Eased Hand Formation Animation Guide
+    - Keyframed Procedural Motion (HELLO, THANK YOU, YES, NO, PLEASE, J, Z)
+    - Organic Formation Transitions (A-Z, 0-9)
     - High-Contrast 5-Finger Color System
   end note
   component "Custom Gesture Studio" as CustomMod <<Component>>
@@ -64,14 +65,17 @@ package "Sign Recognition Core Engine (sign_engine/)" {
     - Self-Phalange Bone Ratio Normalization
     - Directional Phalanx Collinearity
     - Universal Hand Proportion Invariance
-    - 3-Frame Stability Deque & Calibrated Aliases
+    - Orientation-Invariant Finger Extension Evaluator
+    - Gated Dynamic Likelihood Fusion (Prevent False Overrides)
+    - Deterministic Disambiguation for V, R, U, K, D, 1
   end note
 
   component "Dynamic Temporal Gesture Tracker (temporal_tracker.py)" as TempTracker <<Tracker>>
   note bottom of TempTracker
     Temporal Tracker:
     - 36-Frame Rolling Window
-    - Trajectory & Velocity Heuristics
+    - Strict Multi-Cycle Oscillation & Chin-Origin Gating
+    - Velocity Displacement Thresholding (>= 0.08)
     - 0.9s Cooldown Debounce
   end note
 
