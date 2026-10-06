@@ -13,15 +13,25 @@ A real-time bilingual **American Sign Language (ASL)** and **Indian Sign Languag
 2. **Dual Input Translation**:
    - **Live Webcam Translation**: Ultra-low-latency real-time video stream over WebSocket with glowing HUD landmark skeleton overlay, letter accumulator, sentence composer, and Text-To-Speech (TTS).
    - **Video File Translation**: Upload pre-recorded sign videos (MP4, WebM, MOV, AVI) for automated frame-by-frame analysis, timestamped interactive transcripts, synchronized subtitle playback, and `.srt`/`.vtt`/`.json`/`.txt` export.
-3. **Universal Person-Invariant Recognition Engine**:
+3. **Universal Person-Invariant Recognition Engine & Temporal Stabilization**:
    - 📐 **Self-Phalange Bone Ratio Normalization**: Each finger's straightness and extension ratio is computed relative to its own cumulative phalange bone chain ($\text{extension} = \|\mathbf{p}_{\text{TIP}} - \mathbf{p}_{\text{MCP}}\| / \sum \text{phalange segments}$), replacing fragile palm-to-finger assumptions.
    - 🧬 **Directional Phalanx Collinearity**: Vector alignment check ($\mathbf{v}_{\text{prox}} \cdot \mathbf{v}_{\text{dist}} > 0.35$) cleanly disambiguates straight upright fingers (`U`, `V`, `B`, `R`, `L`) from curved arc fingers (`C`, `O`).
+   - 🧭 **Orientation-Invariant Hand-Axis Projection**: Evaluates finger extension along the palm's longitudinal anatomical coordinate frame ($\vec{v}_{\text{wrist}\to\text{MCP}}$) combined with rotation-invariant continuous extension scores, eliminating classification dropouts when tilting or leaning the hand toward the camera.
+   - 🛡️ **Trajectory-Gated Dynamic Disambiguation**: Restricts dynamic phrase activations (`HELLO`, `THANK YOU`) to deliberate directional hand trajectories ($dy \ge 0.08$), chin-origin constraints ($y_{\text{start}} < 0.50$), and lateral oscillation counts, preventing static signs from being hijacked by minor vertical drift.
+   - 🎯 **Fine-Grained Static Disambiguation**: Resolves confusion across visually adjacent sign clusters: `I LOVE YOU` vs `Y`/fist, `V` vs `PEACE`, `U` (pressed together) vs `R` (crossed index-over-middle), and `D` vs `1` (thumb-middle contact loop detection).
    - 🖐️ **Universal Hand Proportion Invariance**: Validated across diverse hand geometries—slender long fingers, broad palms with short fingers, and child hands.
-4. **True WebGL 3D Hand Model & Animated Sign Guide (Three.js + OrbitControls)**:
+4. **True WebGL 3D Hand Model & Authentic Procedural Animation Engine (Three.js + OrbitControls)**:
    - 🌐 **WebGL Volumetric 3D Hand Mesh**: Powered by Three.js with lit joint spheres, metallic bone cylinders, and a cybernetic translucent palm plate.
    - 🔄 **Three.js OrbitControls (360° Drag & Zoom)**: Smooth mouse/touch drag orbit, scroll-wheel zoom (1.0x–5.5x), and pan with damping (`dampingFactor: 0.08`).
    - 📐 **Camera Preset Views**: Smooth camera transitions to `Front`, `Side`, `Top`, and `3D Orbit` vantage points.
-   - 🎬 **Animated Finger Formation**: Real-time cubic-eased animation demonstrating how fingers transition from a neutral open hand into the target sign posture with `▶ Play Guide` / `⏸ Pause Guide` controls.
+   - 🎭 **Authentic Procedural Dynamic Gestures**: Authentic trajectory engines for dynamic ASL gestures:
+     - `HELLO`: Lateral wrist oscillation with open-hand salute wave.
+     - `THANK YOU`: Forward-downward sweeping arc originating from the chin.
+     - `YES`: Repeated fist nodding pitch oscillation mimicking head nods.
+     - `NO`: Rapid double-snap rhythmic pinch of index, middle, and thumb.
+     - `PLEASE`: Circular frontal rub cycle over the chest plane.
+     - `J` & `Z`: Spatial tip trajectory tracing (pinky hook for `J`, index zigzag for `Z`).
+   - 🎬 **Organic Static Formation Transitions**: Real-time cubic/cosine-eased animations showcasing the organic progression from an open neutral hand into the target anatomical posture for all 26 letters (A–Z) and 10 numerals (0–9).
    - 🎨 **High-Contrast 5-Finger Color System**: Distinct neon colors for every finger (Thumb: Gold `#ff9f1c`, Index: Cyan `#00f0ff`, Middle: Emerald `#20bf6b`, Ring: Purple `#9b5de5`, Pinky: Hot Pink `#f72585`, Palm: Ice Silver) across all 3D visualizers and HUD overlays.
    - ⚡ **Ubiquitous Reference Availability**: Embedded across the 3D Inspector Modal, Practice Studio challenge card, and Live Camera Reference Widget.
    - 📚 **Instant Fallback Dictionary Catalog**: Pre-rendered anatomical instructions, memory tips, and color-coded keypoints for all 26 letters, numbers, and phrases so Practice Studio and Inspector never show blank/generic text.
