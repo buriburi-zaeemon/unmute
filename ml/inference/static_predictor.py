@@ -12,11 +12,31 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 import numpy as np
 import torch
 
-from ml.data.labels import SignLanguage, get_classes, get_sign_type
+from ml.data.labels import SignLanguage, SignType, get_classes, get_sign_type
 from ml.models.static_mlp import StaticASL_MLP, StaticISL_MLP
 
 DEFAULT_ASL_CHECKPOINT = os.path.join("models", "asl_static_mlp.pt")
 DEFAULT_ISL_CHECKPOINT = os.path.join("models", "isl_static_mlp.pt")
+DEFAULT_CONFIDENCE_THRESHOLD = 0.65
+UNKNOWN_TOKEN = "UNKNOWN"
+
+_TOKEN_SIGN_TYPE_MAP: Dict[str, str] = {
+    SignType.LETTER.value: "letter",
+    SignType.NUMBER.value: "number",
+    SignType.STATIC_PHRASE.value: "phrase",
+    SignType.DYNAMIC.value: "dynamic",
+    SignType.CONTROL.value: "control",
+    SignType.UNKNOWN.value: "control",
+}
+
+
+def map_sign_type_for_token(sign_type: Union[SignType, str]) -> str:
+    """
+    Map ML canonical SignType values (e.g. 'static_phrase') onto Contributor 3's
+    nlp.token_schema.VALID_SIGN_TYPES ('letter', 'number', 'phrase', 'dynamic', 'control').
+    """
+    raw = sign_type.value if isinstance(sign_type, SignType) else str(sign_type).strip().lower()
+    return _TOKEN_SIGN_TYPE_MAP.get(raw, "letter")
 
 
 @dataclass
@@ -32,12 +52,22 @@ class StaticPredictionResult:
     token_sign_type: str
     top_predictions: List[Dict[str, Any]] = field(default_factory=list)
     is_fallback: bool = False
-    threshold: float = 0.65
+    threshold: float = DEFAULT_CONFIDENCE_THRESHOLD
     inference_ms: float = 0.0
 
     def to_dict(self) -> Dict[str, Any]:
         """Serialize prediction result into a JSON-compatible dictionary."""
         return asdict(self)
+
+    def to_token_dict(self, timestamp: Optional[float] = None) -> Dict[str, Any]:
+        """Convert prediction into a dictionary compatible with nlp.token_schema.Token.from_dict()."""
+        return {
+            "text": self.predicted_sign,
+            "confidence": self.confidence,
+            "language": self.language,
+            "sign_type": self.token_sign_type,
+            "timestamp": timestamp if timestamp is not None else time.time(),
+        }
 
 
 def resolve_device(device: Optional[Union[str, torch.device]] = None) -> torch.device:
@@ -93,11 +123,13 @@ class StaticSignPredictor:
         asl_checkpoint: str = DEFAULT_ASL_CHECKPOINT,
         isl_checkpoint: str = DEFAULT_ISL_CHECKPOINT,
         default_mode: Union[SignLanguage, str] = SignLanguage.ASL,
+        confidence_threshold: float = DEFAULT_CONFIDENCE_THRESHOLD,
         device: Optional[Union[str, torch.device]] = None,
         lazy_load: bool = False,
     ):
         self.device = resolve_device(device)
         self.default_mode = normalize_language_mode(default_mode)
+        self.confidence_threshold = max(0.0, min(1.0, float(confidence_threshold)))
         self.checkpoint_paths: Dict[SignLanguage, str] = {
             SignLanguage.ASL: asl_checkpoint,
             SignLanguage.ISL: isl_checkpoint,
@@ -107,6 +139,7 @@ class StaticSignPredictor:
             SignLanguage.ASL: get_classes(SignLanguage.ASL),
             SignLanguage.ISL: get_classes(SignLanguage.ISL),
         }
+        self._feature_engineer = None
 
         if not lazy_load:
             for lang in (SignLanguage.ASL, SignLanguage.ISL):
@@ -231,11 +264,20 @@ class StaticSignPredictor:
         mode: Optional[Union[SignLanguage, str]] = None,
         top_k: int = 5,
         allow_single_hand_fallback: bool = True,
+        threshold: Optional[float] = None,
     ) -> StaticPredictionResult:
-        """Run static sign classification with language routing and dimension validation."""
+        """
+        Run static sign classification with language routing, strict dimension validation,
+        and confidence thresholding (emitting 'UNKNOWN' below threshold).
+        """
         lang = normalize_language_mode(mode) if mode is not None else self.default_mode
         model = self.get_model(lang)
         classes = self._classes[lang]
+        active_threshold = (
+            max(0.0, min(1.0, float(threshold)))
+            if threshold is not None
+            else self.confidence_threshold
+        )
 
         t0 = time.perf_counter()
         batch, is_fallback = self._validate_and_route_features(
@@ -253,27 +295,87 @@ class StaticSignPredictor:
         ]
         raw_label = classes[int(top_indices[0])]
         max_conf = float(probs[int(top_indices[0])])
-        sign_type_val = get_sign_type(raw_label, lang).value
+        is_confident = max_conf >= active_threshold
+
+        emitted_label = raw_label if is_confident else UNKNOWN_TOKEN
+        sign_type_val = (
+            get_sign_type(raw_label, lang).value if is_confident else SignType.UNKNOWN.value
+        )
+        token_sign_type = map_sign_type_for_token(sign_type_val)
 
         return StaticPredictionResult(
-            predicted_sign=raw_label,
+            predicted_sign=emitted_label,
             raw_predicted_sign=raw_label,
             confidence=round(max_conf, 4),
-            is_confident=True,
+            is_confident=is_confident,
             language=lang.value,
             sign_type=sign_type_val,
-            token_sign_type=sign_type_val,
+            token_sign_type=token_sign_type,
             top_predictions=top_predictions,
             is_fallback=is_fallback,
-            threshold=0.0,
+            threshold=active_threshold,
             inference_ms=inference_ms,
         )
+
+    def _get_feature_engineer(self):
+        """Lazily initialize FeatureEngineer to keep pure feature inference lightweight."""
+        if self._feature_engineer is None:
+            from sign_engine.feature_engineering import FeatureEngineer
+
+            self._feature_engineer = FeatureEngineer()
+        return self._feature_engineer
+
+    @torch.no_grad()
+    def predict_from_landmarks(
+        self,
+        primary_landmarks: Sequence[Tuple[float, float, float]],
+        secondary_landmarks: Optional[Sequence[Tuple[float, float, float]]] = None,
+        mode: Optional[Union[SignLanguage, str]] = None,
+        top_k: int = 5,
+        threshold: Optional[float] = None,
+    ) -> StaticPredictionResult:
+        """
+        Extract invariant geometric features from raw 21-point MediaPipe landmarks
+        and run static prediction for ASL (109-dim) or ISL (228-dim with 1-hand fallback).
+        """
+        if not primary_landmarks or len(primary_landmarks) != 21:
+            raise ValueError(
+                f"Expected 21 (x, y, z) primary landmarks, got {len(primary_landmarks) if primary_landmarks else 0}."
+            )
+
+        lang = normalize_language_mode(mode) if mode is not None else self.default_mode
+        fe = self._get_feature_engineer()
+
+        if lang == SignLanguage.ASL:
+            feats = fe.extract_features(list(primary_landmarks))
+            return self.predict(
+                feats.feature_vector,
+                mode=lang,
+                top_k=top_k,
+                allow_single_hand_fallback=False,
+                threshold=threshold,
+            )
+
+        dual_feats = fe.extract_dual_features(
+            list(primary_landmarks),
+            list(secondary_landmarks) if secondary_landmarks else None,
+        )
+        res = self.predict(
+            dual_feats.feature_vector,
+            mode=lang,
+            top_k=top_k,
+            allow_single_hand_fallback=True,
+            threshold=threshold,
+        )
+        res.is_fallback = not dual_feats.is_bimanual
+        return res
 
 
 def create_predictor(
     default_mode: Union[SignLanguage, str] = SignLanguage.ASL,
     asl_checkpoint: str = DEFAULT_ASL_CHECKPOINT,
     isl_checkpoint: str = DEFAULT_ISL_CHECKPOINT,
+    confidence_threshold: float = DEFAULT_CONFIDENCE_THRESHOLD,
     device: Optional[Union[str, torch.device]] = None,
     lazy_load: bool = False,
 ) -> StaticSignPredictor:
@@ -282,6 +384,7 @@ def create_predictor(
         asl_checkpoint=asl_checkpoint,
         isl_checkpoint=isl_checkpoint,
         default_mode=default_mode,
+        confidence_threshold=confidence_threshold,
         device=device,
         lazy_load=lazy_load,
     )
