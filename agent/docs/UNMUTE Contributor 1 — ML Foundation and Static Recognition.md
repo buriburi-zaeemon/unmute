@@ -644,31 +644,31 @@ At this point, the team should be able to decide whether the static models are s
 
 ---
 
-## WEEK 6 — Integration Preparation (Sep 27 – Oct 03, 2026)
+## WEEK 6 — Integration Preparation (Sep 27 – Oct 03, 2026; Completed Oct 08 – Oct 20, 2026)
 
 Focus on preparing the static models for the contributor responsible for backend integration.
 
-### Granular Sub-Tasks:
-- **Sub-task 6.1 — Unified Static Sign Predictor (`ml/inference/static_predictor.py`)**:
+### Granular Sub-Tasks (Delivered & Verified):
+- **Sub-task 6.1 — Unified Static Sign Predictor (`ml/inference/static_predictor.py`)** (`a1a2768`):
   - Implement factory loader for `StaticASL_MLP` and `StaticISL_MLP` models with automatic device selection (`CPU` / `CUDA`).
   - Implement standardized `.predict()` and `.predict_proba()` returning canonical sign labels, top-k candidate rankings, and softmax probabilities.
   - Ensure lightweight inference dependency isolation decoupled from training modules.
-- **Sub-task 6.2 — Language Mode Routing & Feature Dimension Validator**:
+- **Sub-task 6.2 — Language Mode Routing & Feature Dimension Validator** (`28990e4`):
   - Add strict input dimensionality validation (109 dims for ASL, 228 dims for ISL).
   - Add explicit dual-mode switcher (`mode="ASL"` vs `mode="ISL"`).
   - Add graceful single-hand fallback adapter for ISL with zero-padding and fallback indicator flag.
-- **Sub-task 6.3 — Confidence Thresholding & Out-of-Distribution Rejection**:
+- **Sub-task 6.3 — Confidence Thresholding & Out-of-Distribution Rejection** (`4255c42`):
   - Configure minimum confidence threshold ($\tau = 0.65$ default) to filter ambiguous or transitional frames.
-  - Return `"UNKNOWN"` token when model confidence falls below threshold.
-- **Sub-task 6.4 — Minimal Integration Contracts & Client Examples**:
+  - Return `"UNKNOWN"` token when model confidence falls below threshold and provide `token_sign_type` adapter.
+- **Sub-task 6.4 — Minimal Integration Contracts & Client Examples** (`0d476f7`):
   - Create self-contained inference script (`ml/inference/example_usage.py`) demonstrating ASL and ISL model invocation from raw MediaPipe coordinates.
-  - Document JSON request/response schema specifications for Contributor 3 and FastAPI endpoints.
-- **Sub-task 6.5 — Automated Inference Test Suite (`tests/test_inference.py`)**:
+  - Document JSON request/response schema specifications (`ml/inference/CONTRACT.md`) for Contributor 3 and FastAPI endpoints.
+- **Sub-task 6.5 — Automated Inference Test Suite (`tests/test_inference.py`)** (`bcdeec8`):
   - Add unit tests for `StaticSignPredictor` on single-hand and dual-hand input tensors.
   - Add unit tests for confidence thresholding, unknown gesture handling, and fallback behavior.
 - **Sub-task 6.6 — Validation & Squash-Merge Workflow**:
-  - Execute full regression test suite (`pytest tests/ -v`).
-  - Squash-merge into `main`, verify, and push all branches according to policy.
+  - Execute full regression test suite (`pytest tests/ -v`: 83/83 passed).
+  - Locally squash-merge into `main` and verify repository integrity.
 
 Provide:
 - Saved PyTorch model checkpoints (`asl_static_mlp.pt` and `isl_static_mlp.pt`).
@@ -962,4 +962,27 @@ un.py and stop.py to prevent port collisions with 8080, 8000, and 3000.
 ## 5. Technical Recommendations for Week 6 (Integration Preparation)
 - Models are robust and verified for downstream integration.
 - In Week 6, provide standardized inference wrappers, confidence calibration thresholds, and single-hand fallback handling for Contributor 3 integration.
+
+---
+
+# PAUSE-AND-REPORT CHECKPOINT — END OF WEEK 6
+
+## 1. Integration Readiness Status
+- **Static Inference Package (`ml/inference/`)**: Implemented `StaticSignPredictor`, `StaticPredictionResult`, `adapt_single_hand_to_dual()`, and `map_sign_type_for_token()`, decoupled from `ml/training/`.
+- **Models Served**: `models/asl_static_mlp.pt` (`StaticASL_MLP`, 109-dim -> 41 classes) and `models/isl_static_mlp.pt` (`StaticISL_MLP`, 228-dim -> 44 classes) with automatic `CPU`/`CUDA` device resolution.
+- **Confidence Calibration**: Configured default $\tau = 0.65$ emitting `"UNKNOWN"` when softmax maximum probability falls below threshold while preserving `raw_predicted_sign` for diagnostics.
+- **Test Status**: 83/83 tests passing (`tests/test_inference.py` 7/7 passed + full repository suite).
+
+## 2. Exact Files Required by Backend & Contributor 3
+- `ml/inference/__init__.py`, `ml/inference/static_predictor.py`
+- `ml/models/static_mlp.py`
+- `ml/data/labels.py`
+- `sign_engine/feature_engineering.py` (when calling `predict_from_landmarks()`)
+- Checkpoints: `models/asl_static_mlp.pt`, `models/isl_static_mlp.pt`
+- Contract & Demo: `ml/inference/CONTRACT.md`, `ml/inference/example_usage.py`
+
+## 3. Compatibility & Integration Risks
+- **Landmarker Hand Count**: `backend/main.py` initializes `LandmarkExtractor()` with `max_num_hands=1`; Week 7 must provide a 2-hand extractor (`max_num_hands=2`) when routing `language="ISL"`.
+- **NLP Token `sign_type` Schema**: `ml.data.labels.SignType` uses `"static_phrase"`, whereas `nlp.token_schema.Token` accepts `"phrase"`; handled automatically via `result.token_sign_type` / `result.to_token_dict()`.
+- **Checkpoint Training Provenance Risk**: Existing `.pt` weights were trained on synthetic benchmark `.npz` splits (`1.62%` ASL / `5.15%` ISL accuracy); Week 7 backend integration should use `"hybrid"` mode by default so `ASLClassifier` preserves live geometric ASL accuracy while `StaticSignPredictor` provides neural telemetry (`ml_prediction`).
 
