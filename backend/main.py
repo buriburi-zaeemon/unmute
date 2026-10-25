@@ -33,6 +33,7 @@ from sign_engine.asl_classifier import ASLClassifier, RecognitionResult
 from sign_engine.temporal_tracker import TemporalGestureTracker
 from sign_engine.gesture_trainer import GestureTrainer
 from sign_engine.video_processor import VideoProcessor, VideoProcessingResult
+from ml.inference import StaticSignPredictor
 
 # Initialize FastAPI App
 app = FastAPI(
@@ -61,9 +62,15 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 # Core Engine Instances
 extractor = LandmarkExtractor()
+dual_extractor = LandmarkExtractor(max_num_hands=2)
 classifier = ASLClassifier()
 gesture_trainer = GestureTrainer()
 feature_engineer = FeatureEngineer()
+try:
+    static_predictor: Optional[StaticSignPredictor] = StaticSignPredictor()
+except Exception:
+    static_predictor = None
+
 video_processor = VideoProcessor(
     landmark_extractor=extractor,
     classifier=classifier,
@@ -79,6 +86,27 @@ class FramePredictRequest(BaseModel):
     image_base64: str
     include_landmarks: bool = True
     session_id: Optional[str] = None
+    language: str = "ASL"
+    recognition_mode: str = "hybrid"
+
+
+VALID_RECOGNITION_MODES = ("hybrid", "mlp", "heuristic")
+
+
+def _normalize_language(language: Optional[str]) -> str:
+    lang = (language or "ASL").strip().upper()
+    if lang not in ("ASL", "ISL"):
+        raise ValueError(f"Unsupported language '{language}'. Expected 'ASL' or 'ISL'.")
+    return lang
+
+
+def _normalize_recognition_mode(recognition_mode: Optional[str]) -> str:
+    mode = (recognition_mode or "hybrid").strip().lower()
+    if mode not in VALID_RECOGNITION_MODES:
+        raise ValueError(
+            f"Unsupported recognition_mode '{recognition_mode}'. Expected one of {VALID_RECOGNITION_MODES}."
+        )
+    return mode
 
 
 class CustomGestureRequest(BaseModel):
@@ -159,6 +187,11 @@ async def get_status():
         "status": "online",
         "service": "Sign Language Translator",
         "version": "1.0.0",
+        "supported_languages": ["ASL", "ISL"],
+        "ml_models_loaded": {
+            "asl_mlp": bool(static_predictor and static_predictor.is_loaded("ASL")),
+            "isl_mlp": bool(static_predictor and static_predictor.is_loaded("ISL")),
+        },
         "custom_gestures_count": len(gesture_trainer.get_registered_gestures()),
         "dictionary_size": len(ASL_DICTIONARY_DATA),
         "supported_video_formats": ["mp4", "webm", "mov", "avi"],
@@ -184,10 +217,135 @@ def get_session_tracker(session_id: str) -> TemporalGestureTracker:
     return tracker
 
 
+def _infer_frame_sign(
+    img: np.ndarray,
+    temporal_tracker: TemporalGestureTracker,
+    frame_classifier: ASLClassifier,
+    language: str = "ASL",
+    recognition_mode: str = "hybrid",
+    include_landmarks: bool = True,
+) -> Dict[str, Any]:
+    """Unified single-frame and dual-hand inference pipeline shared by REST and WebSocket endpoints."""
+    active_extractor = dual_extractor if language == "ISL" else extractor
+    hand_result = active_extractor.extract(img)
+
+    if not hand_result.has_hands:
+        temporal_tracker.clear()
+        frame_classifier.reset_buffer()
+        return {
+            "has_hands": False,
+            "predicted_sign": None,
+            "confidence": 0.0,
+            "is_stable": False,
+            "language": language,
+            "recognition_mode": recognition_mode,
+            "is_bimanual": False,
+            "is_fallback": False,
+            "hands_count": 0,
+            "hands": [],
+        }
+
+    primary_hand = hand_result.hands[0]
+    secondary_hand = hand_result.hands[1] if len(hand_result.hands) > 1 else None
+    feats = feature_engineer.extract_features(primary_hand.landmarks)
+
+    dyn_sign = temporal_tracker.update(
+        primary_hand.landmarks,
+        feats.finger_extensions,
+        feats.fingertip_distances["thumb_index"],
+    )
+    dyn_likelihoods = temporal_tracker.get_dynamic_likelihoods()
+
+    ml_prediction: Optional[Dict[str, Any]] = None
+    is_bimanual = False
+    is_fallback = False
+    inference_ms = 0.0
+
+    if language == "ISL":
+        dual_feats = feature_engineer.extract_dual_features(
+            primary_hand.landmarks,
+            secondary_hand.landmarks if secondary_hand else None,
+        )
+        is_bimanual = dual_feats.is_bimanual
+        is_fallback = not is_bimanual
+        if recognition_mode != "heuristic" and static_predictor and static_predictor.is_loaded("ISL"):
+            ml_res = static_predictor.predict(dual_feats.feature_vector, mode="ISL")
+            ml_res.is_fallback = is_fallback
+            ml_prediction = ml_res.to_dict()
+            inference_ms = ml_res.inference_ms
+    elif recognition_mode != "heuristic" and static_predictor and static_predictor.is_loaded("ASL"):
+        ml_res = static_predictor.predict(feats.feature_vector, mode="ASL")
+        ml_prediction = ml_res.to_dict()
+        inference_ms = ml_res.inference_ms
+
+    custom_pred = gesture_trainer.predict_custom(feats)
+    if custom_pred:
+        pred_sign, conf = custom_pred
+        rec_result = RecognitionResult(
+            predicted_sign=pred_sign,
+            confidence=conf,
+            is_stable=True,
+            top_predictions=[{"label": pred_sign, "confidence": conf}],
+            sign_type="custom",
+            handedness=primary_hand.handedness,
+        )
+    elif (language == "ISL" or recognition_mode == "mlp") and ml_prediction is not None:
+        rec_result = RecognitionResult(
+            predicted_sign=ml_prediction["predicted_sign"],
+            confidence=ml_prediction["confidence"],
+            is_stable=bool(ml_prediction["is_confident"]),
+            top_predictions=ml_prediction["top_predictions"],
+            sign_type=ml_prediction["token_sign_type"],
+            handedness=primary_hand.handedness,
+        )
+    else:
+        rec_result = frame_classifier.classify_hand(
+            primary_hand,
+            dynamic_sign=dyn_sign,
+            dynamic_likelihoods=dyn_likelihoods,
+        )
+
+    response_data: Dict[str, Any] = {
+        "has_hands": True,
+        "predicted_sign": rec_result.predicted_sign,
+        "confidence": rec_result.confidence,
+        "is_stable": rec_result.is_stable,
+        "sign_type": rec_result.sign_type,
+        "handedness": rec_result.handedness,
+        "language": language,
+        "recognition_mode": recognition_mode,
+        "is_bimanual": is_bimanual,
+        "is_fallback": is_fallback,
+        "hands_count": len(hand_result.hands),
+        "inference_ms": inference_ms,
+        "ml_prediction": ml_prediction,
+        "top_predictions": [
+            {
+                "label": p.label if hasattr(p, "label") else p["label"],
+                "confidence": p.confidence if hasattr(p, "confidence") else p["confidence"],
+            }
+            for p in rec_result.top_predictions
+        ],
+        "finger_extensions": feats.finger_extensions,
+        "bbox": primary_hand.bbox,
+        "landmarks": primary_hand.landmarks if include_landmarks else [],
+    }
+    if include_landmarks and secondary_hand is not None:
+        response_data["secondary_landmarks"] = secondary_hand.landmarks
+
+    return response_data
+
+
 # REST Frame Inference Endpoint
 @app.post("/api/predict-frame")
 async def predict_frame(payload: FramePredictRequest):
     try:
+        try:
+            lang = _normalize_language(payload.language)
+            rec_mode = _normalize_recognition_mode(payload.recognition_mode)
+        except ValueError as val_err:
+            raise HTTPException(status_code=400, detail=str(val_err))
+
         # Decode base64 image
         raw_b64 = payload.image_base64
         if "," in raw_b64:
@@ -199,70 +357,19 @@ async def predict_frame(payload: FramePredictRequest):
         if img is None:
             raise HTTPException(status_code=400, detail="Invalid image payload")
 
-        hand_result = extractor.extract(img)
-
-        if not hand_result.has_hands:
-            sess_id = payload.session_id or "default_rest_session"
-            if sess_id in session_trackers:
-                session_trackers[sess_id][0].clear()
-            classifier.reset_buffer()
-            return {
-                "has_hands": False,
-                "predicted_sign": None,
-                "confidence": 0.0,
-                "is_stable": False,
-                "hands": [],
-            }
-
-        primary_hand = hand_result.hands[0]
-        feats = feature_engineer.extract_features(primary_hand.landmarks)
-
         sess_id = payload.session_id or "default_rest_session"
         temporal_tracker = get_session_tracker(sess_id)
-        dyn_sign = temporal_tracker.update(
-            primary_hand.landmarks,
-            feats.finger_extensions,
-            feats.fingertip_distances["thumb_index"],
+        return _infer_frame_sign(
+            img=img,
+            temporal_tracker=temporal_tracker,
+            frame_classifier=classifier,
+            language=lang,
+            recognition_mode=rec_mode,
+            include_landmarks=payload.include_landmarks,
         )
-        dyn_likelihoods = temporal_tracker.get_dynamic_likelihoods()
 
-        # Check custom gesture first
-        custom_pred = gesture_trainer.predict_custom(feats)
-        if custom_pred:
-            pred_sign, conf = custom_pred
-            rec_result = RecognitionResult(
-                predicted_sign=pred_sign,
-                confidence=conf,
-                is_stable=True,
-                top_predictions=[{"label": pred_sign, "confidence": conf}],
-                sign_type="custom",
-                handedness=primary_hand.handedness,
-            )
-        else:
-            rec_result = classifier.classify_hand(
-                primary_hand,
-                dynamic_sign=dyn_sign,
-                dynamic_likelihoods=dyn_likelihoods,
-            )
-
-        response_data: Dict[str, Any] = {
-            "has_hands": True,
-            "predicted_sign": rec_result.predicted_sign,
-            "confidence": rec_result.confidence,
-            "is_stable": rec_result.is_stable,
-            "sign_type": rec_result.sign_type,
-            "handedness": rec_result.handedness,
-            "top_predictions": [
-                {"label": p.label if hasattr(p, "label") else p["label"], "confidence": p.confidence if hasattr(p, "confidence") else p["confidence"]}
-                for p in rec_result.top_predictions
-            ],
-            "finger_extensions": feats.finger_extensions,
-            "bbox": primary_hand.bbox,
-            "landmarks": primary_hand.landmarks,
-        }
-
-        return response_data
-
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -273,62 +380,8 @@ async def websocket_live_stream(websocket: WebSocket):
     await websocket.accept()
     temporal_tracker = TemporalGestureTracker(window_size=36, cooldown_seconds=0.8)
     session_classifier = ASLClassifier(stability_threshold=2)
-
-    def process_frame(img: np.ndarray) -> Dict[str, Any]:
-        hand_result = extractor.extract(img)
-        if not hand_result.has_hands:
-            temporal_tracker.clear()
-            return {
-                "has_hands": False,
-                "predicted_sign": None,
-                "confidence": 0.0,
-                "is_stable": False,
-            }
-
-        primary_hand = hand_result.hands[0]
-        feats = feature_engineer.extract_features(primary_hand.landmarks)
-
-        dyn_sign = temporal_tracker.update(
-            primary_hand.landmarks,
-            feats.finger_extensions,
-            feats.fingertip_distances["thumb_index"],
-        )
-        dyn_likelihoods = temporal_tracker.get_dynamic_likelihoods()
-
-        custom_pred = gesture_trainer.predict_custom(feats)
-        if custom_pred:
-            pred_sign, conf = custom_pred
-            return {
-                "has_hands": True,
-                "predicted_sign": pred_sign,
-                "confidence": conf,
-                "is_stable": True,
-                "sign_type": "custom",
-                "handedness": primary_hand.handedness,
-                "landmarks": primary_hand.landmarks,
-                "bbox": primary_hand.bbox,
-                "top_predictions": [{"label": pred_sign, "confidence": conf}],
-            }
-        else:
-            rec_result = session_classifier.classify_hand(
-                primary_hand,
-                dynamic_sign=dyn_sign,
-                dynamic_likelihoods=dyn_likelihoods,
-            )
-            return {
-                "has_hands": True,
-                "predicted_sign": rec_result.predicted_sign,
-                "confidence": rec_result.confidence,
-                "is_stable": rec_result.is_stable,
-                "sign_type": rec_result.sign_type,
-                "handedness": rec_result.handedness,
-                "landmarks": primary_hand.landmarks,
-                "bbox": primary_hand.bbox,
-                "top_predictions": [
-                    {"label": p.label if hasattr(p, "label") else p["label"], "confidence": p.confidence if hasattr(p, "confidence") else p["confidence"]}
-                    for p in rec_result.top_predictions
-                ],
-            }
+    session_language = "ASL"
+    session_mode = "hybrid"
 
     try:
         while True:
@@ -342,11 +395,25 @@ async def websocket_live_stream(websocket: WebSocket):
                 if text_data:
                     try:
                         req = json.loads(text_data)
+                        if "language" in req:
+                            session_language = _normalize_language(req.get("language"))
+                        if "recognition_mode" in req:
+                            session_mode = _normalize_recognition_mode(req.get("recognition_mode"))
                         raw_b64 = req.get("image_base64", "")
                         if raw_b64:
                             if "," in raw_b64:
                                 raw_b64 = raw_b64.split(",")[1]
                             img_bytes = base64.b64decode(raw_b64)
+                        elif req.get("type") == "config" or "language" in req or "recognition_mode" in req:
+                            await websocket.send_json({
+                                "type": "config_ack",
+                                "language": session_language,
+                                "recognition_mode": session_mode,
+                            })
+                            continue
+                    except ValueError as val_err:
+                        await websocket.send_json({"has_hands": False, "error": str(val_err)})
+                        continue
                     except Exception:
                         continue
 
@@ -360,7 +427,15 @@ async def websocket_live_stream(websocket: WebSocket):
                 continue
 
             # Run in worker thread so event loop remains unblocked
-            res_payload = await asyncio.to_thread(process_frame, img)
+            res_payload = await asyncio.to_thread(
+                _infer_frame_sign,
+                img,
+                temporal_tracker,
+                session_classifier,
+                session_language,
+                session_mode,
+                True,
+            )
             await websocket.send_json(res_payload)
 
     except WebSocketDisconnect:
