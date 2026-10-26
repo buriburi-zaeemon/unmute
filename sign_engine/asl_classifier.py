@@ -71,12 +71,13 @@ class ASLClassifier:
         d_tip_wrist = float(np.linalg.norm(pts[tip_i] - pts[0]))
         d_pip_wrist = float(np.linalg.norm(pts[pip_i] - pts[0]))
 
-        # 4. Projection along longitudinal hand orientation vector
+        # 4. Projection along longitudinal hand orientation vector (normalized by bone_chain for scale invariance)
         proj_tip = float(np.dot(pts[tip_i] - pts[mcp_i], v_hand_unit))
+        proj_ratio = proj_tip / bone_chain
 
         # 5. Generous upright check (Tip higher than MCP joint in image plane, or strong extension in local frame)
-        # Note: in camera coords, negative Y is UP. If hand is facing up (v_hand_unit[1] < 0), tip Y < MCP Y + 0.08
-        y_upright = (pts[tip_i][1] < pts[mcp_i][1] + 0.08) or (ext_score > 0.60)
+        # Note: in camera coords, negative Y is UP. Scale threshold by bone_chain so small/distant hands match identically.
+        y_upright = (pts[tip_i][1] < pts[mcp_i][1] + 0.45 * bone_chain) or (ext_score > 0.60)
 
         # 6. Directional alignment between proximal phalanx (MCP->PIP) and distal phalanx (DIP->Tip)
         v_prox = pts[pip_i][:2] - pts[mcp_i][:2]
@@ -89,7 +90,7 @@ class ASLClassifier:
         is_straight = (straight_ratio > 0.60) and (pip_angle > 105.0 or (straight_ratio > 0.70 and ext_score > 0.52)) and (phalanx_align > 0.25)
 
         # Orientation condition: pointing outward along hand axis and upright in image plane
-        is_upright = (d_tip_wrist > d_pip_wrist * 0.92) and (proj_tip > -0.06 or ext_score > 0.60) and y_upright
+        is_upright = (d_tip_wrist > d_pip_wrist * 0.92) and (proj_ratio > -0.35 or ext_score > 0.60) and y_upright
 
         return bool(is_straight and is_upright)
 
