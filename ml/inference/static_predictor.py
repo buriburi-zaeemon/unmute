@@ -371,6 +371,97 @@ class StaticSignPredictor:
         return res
 
 
+class TemporalHysteresisSmoother:
+    """
+    Temporal hysteresis stabilization buffer eliminating single-frame prediction flicker
+    while gracefully tolerating transient MediaPipe missing-hand dropouts.
+    """
+
+    def __init__(
+        self,
+        enter_threshold: float = DEFAULT_CONFIDENCE_THRESHOLD,
+        exit_threshold: float = 0.50,
+        min_consecutive_frames: int = 2,
+        missing_grace_frames: int = 3,
+    ):
+        self.enter_threshold = max(0.0, min(1.0, float(enter_threshold)))
+        self.exit_threshold = max(0.0, min(self.enter_threshold, float(exit_threshold)))
+        self.min_consecutive_frames = max(1, int(min_consecutive_frames))
+        self.missing_grace_frames = max(0, int(missing_grace_frames))
+
+        self._active_sign: Optional[str] = None
+        self._active_confidence: float = 0.0
+        self._candidate_sign: Optional[str] = None
+        self._candidate_count: int = 0
+        self._missing_count: int = 0
+
+    def reset(self) -> None:
+        """Clear active lock and candidate history."""
+        self._active_sign = None
+        self._active_confidence = 0.0
+        self._candidate_sign = None
+        self._candidate_count = 0
+        self._missing_count = 0
+
+    def record_missing_hand(self) -> bool:
+        """
+        Track consecutive missing-hand frames.
+        Returns True if the missing-hand streak exceeded missing_grace_frames and cleared state.
+        """
+        self._missing_count += 1
+        self._candidate_sign = None
+        self._candidate_count = 0
+        if self._missing_count > self.missing_grace_frames:
+            self.reset()
+            return True
+        return False
+
+    def update(self, label: str, confidence: float) -> Tuple[str, float, bool]:
+        """
+        Ingest a per-frame label and confidence, returning (smoothed_label, confidence, is_stable).
+        Uses dual-threshold Schmitt hysteresis so an active sign stays locked down to exit_threshold,
+        while switching requires min_consecutive_frames at or above enter_threshold.
+        """
+        self._missing_count = 0
+        clean_label = str(label or UNKNOWN_TOKEN).strip().upper()
+        conf = max(0.0, min(1.0, float(confidence)))
+
+        # Maintain active sign through mild confidence dips using hysteresis exit threshold
+        if (
+            self._active_sign is not None
+            and clean_label == self._active_sign
+            and conf >= self.exit_threshold
+        ):
+            self._active_confidence = conf
+            self._candidate_sign = None
+            self._candidate_count = 0
+            return self._active_sign, conf, True
+
+        # Evaluate transition to a high-confidence new candidate
+        if clean_label != UNKNOWN_TOKEN and conf >= self.enter_threshold:
+            if clean_label == self._candidate_sign:
+                self._candidate_count += 1
+            else:
+                self._candidate_sign = clean_label
+                self._candidate_count = 1
+
+            if self._candidate_count >= self.min_consecutive_frames:
+                self._active_sign = clean_label
+                self._active_confidence = conf
+                self._candidate_sign = None
+                self._candidate_count = 0
+                return self._active_sign, conf, True
+        else:
+            self._candidate_sign = None
+            self._candidate_count = 0
+
+        # Hold active sign through single-frame flicker if we haven't timed out yet
+        if self._active_sign is not None:
+            return self._active_sign, self._active_confidence, True
+
+        return UNKNOWN_TOKEN, conf, False
+
+
 def create_predictor(
     default_mode: Union[SignLanguage, str] = SignLanguage.ASL,
     asl_checkpoint: str = DEFAULT_ASL_CHECKPOINT,

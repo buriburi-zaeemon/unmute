@@ -33,7 +33,7 @@ from sign_engine.asl_classifier import ASLClassifier, RecognitionResult
 from sign_engine.temporal_tracker import TemporalGestureTracker
 from sign_engine.gesture_trainer import GestureTrainer
 from sign_engine.video_processor import VideoProcessor, VideoProcessingResult
-from ml.inference import StaticSignPredictor
+from ml.inference import StaticSignPredictor, TemporalHysteresisSmoother
 
 # Initialize FastAPI App
 app = FastAPI(
@@ -198,8 +198,9 @@ async def get_status():
     }
 
 
-# Session temporal trackers for REST / Practice Studio
+# Session temporal trackers & hysteresis smoothers for REST / Practice Studio
 session_trackers: Dict[str, Tuple[TemporalGestureTracker, float]] = {}
+session_smoothers: Dict[str, Tuple[TemporalHysteresisSmoother, float]] = {}
 
 
 def get_session_tracker(session_id: str) -> TemporalGestureTracker:
@@ -217,6 +218,20 @@ def get_session_tracker(session_id: str) -> TemporalGestureTracker:
     return tracker
 
 
+def get_session_smoother(session_id: str) -> TemporalHysteresisSmoother:
+    now = time.time()
+    expired = [s for s, (_, last_seen) in session_smoothers.items() if now - last_seen > 300]
+    for s in expired:
+        session_smoothers.pop(s, None)
+
+    if session_id not in session_smoothers:
+        session_smoothers[session_id] = (TemporalHysteresisSmoother(), now)
+
+    smoother, _ = session_smoothers[session_id]
+    session_smoothers[session_id] = (smoother, now)
+    return smoother
+
+
 def _infer_frame_sign(
     img: np.ndarray,
     temporal_tracker: TemporalGestureTracker,
@@ -224,6 +239,7 @@ def _infer_frame_sign(
     language: str = "ASL",
     recognition_mode: str = "hybrid",
     include_landmarks: bool = True,
+    smoother: Optional[TemporalHysteresisSmoother] = None,
 ) -> Dict[str, Any]:
     """Unified single-frame and dual-hand inference pipeline shared by REST and WebSocket endpoints."""
     active_extractor = dual_extractor if language == "ISL" else extractor
@@ -232,6 +248,7 @@ def _infer_frame_sign(
     if not hand_result.has_hands:
         temporal_tracker.clear()
         frame_classifier.reset_buffer()
+        state_cleared = smoother.record_missing_hand() if smoother is not None else True
         return {
             "has_hands": False,
             "predicted_sign": None,
@@ -242,6 +259,7 @@ def _infer_frame_sign(
             "is_bimanual": False,
             "is_fallback": False,
             "hands_count": 0,
+            "smoother_reset": state_cleared,
             "hands": [],
         }
 
@@ -290,12 +308,21 @@ def _infer_frame_sign(
             handedness=primary_hand.handedness,
         )
     elif (language == "ISL" or recognition_mode == "mlp") and ml_prediction is not None:
+        raw_ml_label = ml_prediction["raw_predicted_sign"]
+        raw_ml_conf = float(ml_prediction["confidence"])
+        if smoother is not None:
+            smooth_label, smooth_conf, smooth_stable = smoother.update(raw_ml_label, raw_ml_conf)
+        else:
+            smooth_label = ml_prediction["predicted_sign"]
+            smooth_conf = raw_ml_conf
+            smooth_stable = bool(ml_prediction["is_confident"])
+
         rec_result = RecognitionResult(
-            predicted_sign=ml_prediction["predicted_sign"],
-            confidence=ml_prediction["confidence"],
-            is_stable=bool(ml_prediction["is_confident"]),
+            predicted_sign=smooth_label,
+            confidence=smooth_conf,
+            is_stable=smooth_stable,
             top_predictions=ml_prediction["top_predictions"],
-            sign_type=ml_prediction["token_sign_type"],
+            sign_type="control" if smooth_label == "UNKNOWN" else ml_prediction["token_sign_type"],
             handedness=primary_hand.handedness,
         )
     else:
@@ -359,6 +386,7 @@ async def predict_frame(payload: FramePredictRequest):
 
         sess_id = payload.session_id or "default_rest_session"
         temporal_tracker = get_session_tracker(sess_id)
+        session_smoother = get_session_smoother(sess_id)
         return _infer_frame_sign(
             img=img,
             temporal_tracker=temporal_tracker,
@@ -366,6 +394,7 @@ async def predict_frame(payload: FramePredictRequest):
             language=lang,
             recognition_mode=rec_mode,
             include_landmarks=payload.include_landmarks,
+            smoother=session_smoother,
         )
 
     except HTTPException:
@@ -380,6 +409,7 @@ async def websocket_live_stream(websocket: WebSocket):
     await websocket.accept()
     temporal_tracker = TemporalGestureTracker(window_size=36, cooldown_seconds=0.8)
     session_classifier = ASLClassifier(stability_threshold=2)
+    session_smoother = TemporalHysteresisSmoother()
     session_language = "ASL"
     session_mode = "hybrid"
 
@@ -396,7 +426,10 @@ async def websocket_live_stream(websocket: WebSocket):
                     try:
                         req = json.loads(text_data)
                         if "language" in req:
-                            session_language = _normalize_language(req.get("language"))
+                            new_lang = _normalize_language(req.get("language"))
+                            if new_lang != session_language:
+                                session_smoother.reset()
+                            session_language = new_lang
                         if "recognition_mode" in req:
                             session_mode = _normalize_recognition_mode(req.get("recognition_mode"))
                         raw_b64 = req.get("image_base64", "")
@@ -435,6 +468,7 @@ async def websocket_live_stream(websocket: WebSocket):
                 session_language,
                 session_mode,
                 True,
+                session_smoother,
             )
             await websocket.send_json(res_payload)
 
