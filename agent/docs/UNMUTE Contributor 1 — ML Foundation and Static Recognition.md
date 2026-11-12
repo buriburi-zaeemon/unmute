@@ -301,9 +301,9 @@ Before considering your work complete, provide:
 - Do not claim signer-independent evaluation unless it was actually performed.
 - Do not leak training frames into the test set.
 - Do not replace working code unnecessarily.
-- Do not implement an LSTM; another contributor owns dynamic recognition.
+- Dynamic recognition LSTM work was originally scoped to Contributor 2; under the official **50/50 redistribution of Contributor 2 tasks** (Nov 12, 2026), **Contributor 1 owns Track A (50%: dynamic dataset preparation, PyTorch `DynamicSignLSTM`, training, checkpoints, and offline/signer-invariance evaluation)** executed on branch `contributor-2-dynamic-nlp`, while **Track B (50%: temporal tracker hardening, runtime inference wrapper, sequence boundary buffer, dynamic NLP extensions, 5-finger UI trails, and E2E integration/evaluation)** belongs strictly to **Contributor 3 (`AnanyaRana2312`)** — never overwrite Contributor 3's Track B files.
 - Keep the model simple enough for a student viva.
-- Commit changes to your own branch.
+- Commit changes to your own branch (`contributor-1-ml-foundation` for static ML/audit; `contributor-2-dynamic-nlp` strictly for Track A dynamic ML deliverables).
 
 ---
 
@@ -827,8 +827,10 @@ un.py and stop.py to prevent port collisions with 8080, 8000, and 3000.
    - Complete avoidance of port 8080/8000 collisions.
 
 ## Handoff Coordination for Contributors 2 & 3:
-- Contributor 2 can consume normalized landmarks for rolling dynamic sequence models in Weeks 3–6.
-- Contributor 3 can connect NLP sentence tokens and Practice Studio verification to the WebGL 3D Inspector on port 8505 in Weeks 3–8.
+- **Updated Task Redistribution (Nov 12, 2026)**: Due to non-participation by Contributor 2's assignee, Contributor 1 (`Pranav Akshit`) has taken over **Track A (50% / 20 of 40 units)** on branch `contributor-2-dynamic-nlp`, while Contributor 3 (`AnanyaRana2312`) strictly owns **Track B (50% / 20 of 40 units)** on `contributor-2-dynamic-nlp`:
+  - **Contributor 1 Track A Dynamic Scope (`ml/dynamic/`)**: Weeks `1.3–1.5`, `2.1–2.5` (incl. ISL bimanual dynamic sequence prep), `3.3–3.4`, `4.1–4.4`, `5.1–5.4`, `W3 Self-Phalange Dynamic Normalization`, and `W7–8 Signer-Invariance Dynamic Benchmark`; Deliverables `#2–#11` (`DynamicSignLSTM`, `models/asl_dynamic_lstm.pt`, `models/isl_dynamic_lstm.pt`, dynamic manifests, offline evaluation reports & confusion matrices).
+  - **Contributor 3 Track B Dynamic/Integration Scope (Left Empty by Contributor 1)**: Weeks `1.1–1.2`, `3.1–3.2` (Urgent static-hierarchy sync), `6.1–6.5`, `7.1–7.5`, `8.1–8.4`, `W4 5-Finger Trajectory Overlays`, `W5–8 Compound 3D Dispatch & Port 8505`; Deliverables `#1, #12–#17` (`sign_engine/temporal_tracker.py` hardening, `sign_engine/dynamic_recognizer.py`, `sign_engine/sequence_buffer.py`, dynamic NLP extensions, `static/app.js` 5-finger trails & `openInspectorModal` dispatch, `backend/main.py` dynamic wiring, `evaluation/system_metrics.py`).
+- Contributor 3 can connect NLP sentence tokens and Practice Studio verification to the WebGL 3D Inspector on port 8505 and consume Track A `.pt` checkpoints on `contributor-2-dynamic-nlp`.
 
 ---
 

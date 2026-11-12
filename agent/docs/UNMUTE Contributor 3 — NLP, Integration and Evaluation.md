@@ -939,13 +939,27 @@ evaluation/
 
 Avoid major modifications to:
 
-- ML training code
-- Feature engineering
-- Static MLP implementation
-- LSTM implementation
-- Frontend architecture
+- ML training code (`ml/data/`, `ml/models/`, `ml/training/`, `ml/dynamic/` owned by Contributor 1)
+- Feature engineering (`sign_engine/feature_engineering.py`)
+- Static MLP implementation (`ml/models/static_mlp.py`)
+- Dynamic PyTorch LSTM implementation (`ml/dynamic/dynamic_lstm.py` — Contributor 1 Track A)
+- Frontend core architecture redesign (only add Track B 5-finger trajectory trail overlay & compound-token 3D guide dispatch in `static/app.js`)
 
 Coordinate shared backend changes before making them.
+
+---
+
+# OFFICIAL CO-OWNERSHIP OF CONTRIBUTOR 2 TASKS — TRACK B (50% SHARE)
+
+Due to complete non-participation by the teammate originally assigned to Contributor 2, **100% of Contributor 2's deliverables have been divided evenly (50% / 50% — 20 / 40 units each)** between **Contributor 1 (`Pranav Akshit` — Track A)** and **Contributor 3 (`AnanyaRana2312` — Track B)** on branch `contributor-2-dynamic-nlp` (see [`UNMUTE Contributor 2 — Dynamic Recognition, Sequence Management and NLP.md`](UNMUTE%20Contributor%202%20%E2%80%94%20Dynamic%20Recognition,%20Sequence%20Management%20and%20NLP.md) for full preserved specifications).
+
+**Track B (`20 / 40` units — strictly assigned to Contributor 3 `AnanyaRana2312`, left untouched by Contributor 1):**
+1. **Week 1 (`1.1`, `1.2`) & Deliverable #1**: Audit `sign_engine/temporal_tracker.py` (36-frame sliding window & heuristic detectors) and document dynamic signs vocabulary & fallback plan (`reports/dynamic_tracker_audit.md`).
+2. **Week 3 Urgent Priority (`3.1`, `3.2`)**: Synchronize `TemporalGestureTracker` with Contributor 1's finger-extension decision hierarchy (`ASLClassifier`) so held static poses (`A/S/E/T/THUMBS UP`, `STOP/B/5`) never falsely fire dynamic signs (`YES`, `HELLO`); add movement velocity thresholds & dynamic cooldowns.
+3. **Week 6 (`6.1–6.5`) & Deliverable #12**: Implement runtime `sign_engine/dynamic_recognizer.py` (thread-safe rolling $T=30$ buffer for `109`-dim ASL / `228`-dim ISL, startup loader for Track A `.pt` checkpoints, inference dispatcher, softmax calibration & stability filter, heuristic fallback coexistence).
+4. **Week 7 (`7.1–7.5`) & Deliverables #13, #14, #15**: Coordinate/build structured sequence boundary manager (`sign_engine/sequence_buffer.py` bridged into existing `nlp/sequence_buffer.py`) with pause/velocity/hand-disappearance segmentation, duplicate suppression, and dynamic compound gloss rules in `nlp/`.
+5. **Week 4–6 UI Alignment (`W4`, `W5–6`) & Deliverable #16**: Render 5-finger fingertip motion trajectory trails in `static/app.js` using `#ff9f1c`, `#00f0ff`, `#20bf6b`, `#9b5de5`, `#f72585`, wire dynamic inference & `sequence_tokens` into `backend/main.py` on port `8505` (`ws://127.0.0.1:8505/ws/live-stream`), and hook compound dynamic tokens to `openInspectorModal(signName)`.
+6. **Week 8 (`8.1–8.4`) & Deliverable #17**: End-to-end integration verification (`tests/test_dynamic_integration.py`), multi-modal CPU latency benchmarking ($\le 25\text{ ms}$ target in `evaluation/system_metrics.py`, `evaluation/evaluation_plan.md`), failure mode documentation, and final Track B handover report committed under `AnanyaRana2312` on `contributor-2-dynamic-nlp`.
 
 ---
 

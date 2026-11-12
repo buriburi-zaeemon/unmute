@@ -6,6 +6,20 @@ Your responsibility is to build the **dynamic ASL recognition pipeline, temporal
 
 ---
 
+> [!IMPORTANT]
+> ## OFFICIAL 50% / 50% TASK REDISTRIBUTION & CO-OWNERSHIP NOTICE (NOV 12, 2026)
+> Because the teammate originally assigned to Contributor 2 failed to deliver any code, documentation, or commits, **100% of Contributor 2's tasks have been redistributed evenly (50% / 50% — exactly 20 / 40 units each)** between **Contributor 1 (`Pranav Akshit`)** and **Contributor 3 (`AnanyaRana2312`)**.
+>
+> - **Branch 2 (`contributor-2-dynamic-nlp`) and ALL original instructions below remain preserved intact.**
+> - **All Contributor 2 deliverables live on branch `contributor-2-dynamic-nlp`** and are co-executed exclusively by Contributors 1 and 3 under their own Git authorships before squash-merging into `main`. **Zero attribution or credit goes to the non-contributing member.**
+>
+> | Co-Owner | Share | Owned Responsibilities, Weeks & Deliverables | Strictly Untouched By Other Co-Owner |
+> | :--- | :---: | :--- | :--- |
+> | **Contributor 1 (`Pranav Akshit`) — Track A** | **50% (20 / 40 units)** | **Responsibilities §1–§4**; **Weeks/Sub-tasks:** `1.3`, `1.4`, `1.5`, `2.1–2.5` (incl. ISL dynamic prep), `3.3`, `3.4`, `4.1–4.4`, `5.1–5.4`, `W3 Self-Phalange Dynamic Normalization`, `W7–8 Signer-Invariance Dynamic Benchmark`; **Deliverables:** `#2, #3, #4, #5, #6, #7, #8, #9, #10, #11`; **Files:** `ml/dynamic/*`, `models/*_dynamic_lstm.pt`, `data/*_dynamic_manifest.json`, `reports/*_dynamic_evaluation*`, `tests/test_dynamic_ml.py` | Contributor 3 must leave `ml/dynamic/*` owned cleanly by Contributor 1 |
+> | **Contributor 3 (`AnanyaRana2312`) — Track B** | **50% (20 / 40 units)** | **Responsibilities §5–§8**; **Weeks/Sub-tasks:** `1.1`, `1.2`, `3.1`, `3.2` (Urgent Static Hierarchy Sync), `6.1–6.5`, `7.1–7.5`, `8.1–8.4`, `W4 5-Finger Trajectory Overlays`, `W5–8 Compound-Token 3D Dispatch & Port 8505`; **Deliverables:** `#1, #12, #13, #14, #15, #16, #17`; **Files:** `reports/dynamic_tracker_audit.md`, `sign_engine/temporal_tracker.py` (C2 hardening), `sign_engine/dynamic_recognizer.py`, `sign_engine/sequence_buffer.py`, `nlp/` extensions, `static/app.js` 5-finger trails/3D dispatch, `backend/main.py` dynamic wiring, `evaluation/system_metrics.py`, `evaluation/evaluation_plan.md`, `tests/test_dynamic_integration.py` | Contributor 1 leaves **Track B 100% empty & untouched** for Contributor 3 |
+
+---
+
 # IMPORTANT PROJECT CONTEXT
 
 UNMUTE is currently a functional real-time **web-based ASL recognition application** using:
@@ -356,37 +370,62 @@ The language layer should refine recognized sequences, not hallucinate what the 
 
 # SUGGESTED FILE OWNERSHIP
 
-Prefer creating and owning new dynamic-recognition and language-processing modules.
-
-A possible structure is:
+Prefer creating and owning new dynamic-recognition and language-processing modules under strict **50/50 Track Co-Ownership** on branch `contributor-2-dynamic-nlp`:
 
 ```text
+[Track A — Contributor 1: Pranav Akshit (50%)]
 ml/
 ├── dynamic/
+│   ├── __init__.py
 │   ├── dataset.py
 │   ├── sequence_preparation.py
 │   ├── dynamic_lstm.py
 │   ├── train_dynamic.py
 │   └── evaluate_dynamic.py
-│
-sign_engine/
-├── sequence_buffer.py
-└── dynamic_recognizer.py
-
-nlp/
-└── sentence_processor.py
-
 models/
-└── dynamic_lstm/
+├── asl_dynamic_lstm.pt
+└── isl_dynamic_lstm.pt
+data/
+├── asl_dynamic_manifest.json
+└── isl_dynamic_manifest.json
+reports/
+├── dynamic_dataset_strategy.md
+├── asl_dynamic_evaluation_report.*
+└── isl_dynamic_evaluation_report.*
+tests/
+└── test_dynamic_ml.py
+
+[Track B — Contributor 3: AnanyaRana2312 (50%)]
+reports/
+├── dynamic_tracker_audit.md
+└── contributor_2_split_handover.md
+sign_engine/
+├── temporal_tracker.py       (C2 Week 3–6 boundary/cooldown hardening)
+├── sequence_buffer.py        (boundary segmentation bridged to nlp/sequence_buffer.py)
+└── dynamic_recognizer.py     (rolling T=30 runtime wrapper + heuristic fallback)
+nlp/
+├── vocabulary.py             (dynamic compound gloss rules)
+├── grammar_rules.py
+└── sentence_processor.py
+static/
+└── app.js                    (5-finger trajectory trails & compound 3D dispatch)
+backend/
+└── main.py                   (dynamic recognizer & sequence_tokens wiring, port 8505)
+evaluation/
+├── system_metrics.py
+└── evaluation_plan.md
+tests/
+└── test_dynamic_integration.py
 ```
 
 You may adapt this structure if necessary.
 
 Avoid unnecessary modifications to:
 
-- `static/app.js`
-- Static recognition model code
-- Dataset pipeline owned by Contributor 1
+- `static/app.js` core 3D engine (only Track B 5-finger trajectory trails & compound 3D dispatch may be added by Contributor 3)
+- Static recognition model code (`ml/models/static_mlp.py`)
+- Static dataset pipeline owned by Contributor 1 (`ml/data/`)
+- Contributor 1 leaves Track B files untouched; Contributor 3 leaves `ml/dynamic/` untouched.
 
 Coordinate interfaces instead of rewriting another contributor's work.
 
@@ -420,7 +459,7 @@ To protect the stability of the `main` branch, eliminate code conflicts, and pre
 Direct development on `main` is strictly prohibited. Branching is mandatory to ensure feature isolation, safe rollbacks, and team coordination.
 
 ### Independent History & Source of Truth Architecture:
-- **Each Branch Tracks Its Own History**: Contributor branches (`contributor-1-ml-foundation`, `contributor-2-dynamic-nlp`, `contributor-3-nlp-integration`) track their own independent development history. Do not cross-merge other contributor branches into your branch; if another contributor's branch is empty or not yet active, leave it untouched.
+- **Each Branch Tracks Its Own History**: Contributor branches (`contributor-1-ml-foundation`, `contributor-2-dynamic-nlp`, `contributor-3-nlp-integration`) track their own independent development history. Because Contributor 2's assignee was non-responsive, **branch `contributor-2-dynamic-nlp` ("Branch 2") remains active as the shared dynamic-recognition & dynamic-NLP branch co-executed evenly (50/50) by Contributor 1 (`Pranav Akshit` — Track A) and Contributor 3 (`AnanyaRana2312` — Track B)**. All Track A and Track B commits live on `contributor-2-dynamic-nlp` under Contributor 1 and Contributor 3's own Git authorships.
 - **`main` Is the Combined Source of Truth**: The `main` branch serves as the single unified source of truth combining verified, tested contributions from all branches.
 
 ### Required Cyclic Step-by-Step Workflow (Squash-Merge Default Policy):
@@ -525,11 +564,11 @@ Your responsibilities should be completed progressively according to the followi
 Focus on understanding the current dynamic system.
 
 ### Granular Sub-Tasks:
-- **Sub-task 1.1 — Dynamic Recognition Codebase Audit**: Inspect `sign_engine/temporal_tracker.py`, evaluate rolling-window buffer (36 frames), and document heuristic tracking methods (`detect_wave`, `detect_nod`, `detect_thank_you`).
-- **Sub-task 1.2 — Dynamic Signs Catalog & Vocabulary Definition**: Document currently supported gestures (`HELLO`, `YES`, `NO`, `THANK YOU`) and propose controlled dynamic vocabulary for ASL and ISL.
-- **Sub-task 1.3 — Sequence Buffer Representation Design**: Formulate temporal sequence tensor specifications (timesteps $T=30$, features $D=109$ for ASL, $D=228$ for ISL).
-- **Sub-task 1.4 — Model Architecture & LSTM Training Strategy**: Plan two-layer PyTorch LSTM sequence classification model with bidirectional context and dropout.
-- **Sub-task 1.5 — Contributor 1 Alignment & Dataset Interface**: Coordinate with Contributor 1 regarding shared invariant landmark normalizations and dataset directory layouts.
+- **Sub-task 1.1 — Dynamic Recognition Codebase Audit** `[Track B — Contributor 3]`: Inspect `sign_engine/temporal_tracker.py`, evaluate rolling-window buffer (36 frames), and document heuristic tracking methods (`detect_wave`, `detect_nod`, `detect_thank_you`).
+- **Sub-task 1.2 — Dynamic Signs Catalog & Vocabulary Definition** `[Track B — Contributor 3]`: Document currently supported gestures (`HELLO`, `YES`, `NO`, `THANK YOU`) and propose controlled dynamic vocabulary for ASL and ISL.
+- **Sub-task 1.3 — Sequence Buffer Representation Design** `[Track A — Contributor 1]`: Formulate temporal sequence tensor specifications (timesteps $T=30$, features $D=109$ for ASL, $D=228$ for ISL).
+- **Sub-task 1.4 — Model Architecture & LSTM Training Strategy** `[Track A — Contributor 1]`: Plan two-layer PyTorch LSTM sequence classification model with bidirectional context and dropout.
+- **Sub-task 1.5 — Contributor 1 Alignment & Dataset Interface** `[Track A — Contributor 1]`: Coordinate with Contributor 1 regarding shared invariant landmark normalizations and dataset directory layouts.
 
 Tasks:
 1. Inspect `temporal_tracker.py`.
@@ -562,11 +601,11 @@ Do not proceed to Week 2 until this checkpoint has been reviewed or acknowledged
 Build the dataset-processing pipeline.
 
 ### Granular Sub-Tasks:
-- **Sub-task 2.1 — Dynamic Sample Format & Landmark Sequence Extraction**: Define structured sample schema (`landmarks`, `labels`, `sequence_length`, `fps`, `language_mode`).
-- **Sub-task 2.2 — Dual-Hand Temporal Sequences for ISL**: Support bimanual sequence frames (228 dims) capturing inter-hand distance and relative wrist motion trajectories.
-- **Sub-task 2.3 — Sliding Window & Padding/Truncation Pipeline**: Implement temporal sequence normalization to fixed length ($T=30$ frames) using linear interpolation and zero-padding.
-- **Sub-task 2.4 — Zero-Leakage Dynamic Dataset Splitting**: Implement video-level stratified splitting (70% train / 15% val / 15% test) preventing contiguous frame leakage.
-- **Sub-task 2.5 — PyTorch Sequence Dataset & DataLoader**: Implement PyTorch `Dataset` and `DataLoader` abstractions yielding batch tensors of shape `(B, T, D)`.
+- **Sub-task 2.1 — Dynamic Sample Format & Landmark Sequence Extraction** `[Track A — Contributor 1]`: Define structured sample schema (`landmarks`, `labels`, `sequence_length`, `fps`, `language_mode`).
+- **Sub-task 2.2 — Dual-Hand Temporal Sequences for ISL** `[Track A — Contributor 1]`: Support bimanual sequence frames (228 dims) capturing inter-hand distance and relative wrist motion trajectories.
+- **Sub-task 2.3 — Sliding Window & Padding/Truncation Pipeline** `[Track A — Contributor 1]`: Implement temporal sequence normalization to fixed length ($T=30$ frames) using linear interpolation and zero-padding.
+- **Sub-task 2.4 — Zero-Leakage Dynamic Dataset Splitting** `[Track A — Contributor 1]`: Implement video-level stratified splitting (70% train / 15% val / 15% test) preventing contiguous frame leakage.
+- **Sub-task 2.5 — PyTorch Sequence Dataset & DataLoader** `[Track A — Contributor 1]`: Implement PyTorch `Dataset` and `DataLoader` abstractions yielding batch tensors of shape `(B, T, D)`.
 
 Tasks:
 1. Define the dynamic sample format.
@@ -617,10 +656,10 @@ Do not proceed until the pipeline is reviewed.
 Prepare actual dynamic training data for both ASL and ISL.
 
 ### Granular Sub-Tasks:
-- **Sub-task 3.1 — Core Classifier Overhaul Integration & Temporal Boundary Guarding**: Synchronize `TemporalGestureTracker` with Contributor 1's finger-extension decision hierarchy to prevent static pose collisions (`YES` vs fist family `A`/`S`/`E`/`T`, `HELLO` vs `STOP`/`B`/`5`).
-- **Sub-task 3.2 — Velocity Thresholds & Gesture Cooldown Management**: Implement movement velocity filters and dynamic cooldowns to prevent spurious triggers during fingerspelling.
-- **Sub-task 3.3 — Bimanual Sequence Extraction for ISL**: Process dynamic samples for ISL (`HELLO`, `THANK YOU`, `YES`, `NO`, `PLEASE`, `HELP`, `WATER`).
-- **Sub-task 3.4 — Dynamic Baseline Training Experiments**: Establish baseline PyTorch LSTM experiments on dynamic sequences.
+- **Sub-task 3.1 — Core Classifier Overhaul Integration & Temporal Boundary Guarding** `[Track B — Contributor 3]`: Synchronize `TemporalGestureTracker` with Contributor 1's finger-extension decision hierarchy to prevent static pose collisions (`YES` vs fist family `A`/`S`/`E`/`T`, `HELLO` vs `STOP`/`B`/`5`).
+- **Sub-task 3.2 — Velocity Thresholds & Gesture Cooldown Management** `[Track B — Contributor 3]`: Implement movement velocity filters and dynamic cooldowns to prevent spurious triggers during fingerspelling.
+- **Sub-task 3.3 — Bimanual Sequence Extraction for ISL** `[Track A — Contributor 1]`: Process dynamic samples for ISL (`HELLO`, `THANK YOU`, `YES`, `NO`, `PLEASE`, `HELP`, `WATER`).
+- **Sub-task 3.4 — Dynamic Baseline Training Experiments** `[Track A — Contributor 1]`: Establish baseline PyTorch LSTM experiments on dynamic sequences.
 
 Tasks:
 
@@ -667,10 +706,10 @@ Do not claim model performance unless training has actually occurred.
 Implement the dynamic recognition model for both ASL and ISL.
 
 ### Granular Sub-Tasks:
-- **Sub-task 4.1 — Dual-Language LSTM Architecture Implementation**: Implement `DynamicSignLSTM` supporting both unimanual ASL (109 dims) and bimanual ISL (228 dims) with configurable hidden units and bidirectional layers.
-- **Sub-task 4.2 — Forward Pass & Logits Computation**: Implement sequence forward pass, temporal mean-pooling/last-step selection, and class probability prediction.
-- **Sub-task 4.3 — Modular PyTorch Training & Validation Loops**: Implement cross-entropy loss, AdamW optimizer, and learning rate scheduling (`ReduceLROnPlateau`).
-- **Sub-task 4.4 — Checkpoint Serialization & Best Weights Storage**: Save checkpoints to `models/asl_dynamic_lstm.pt` and `models/isl_dynamic_lstm.pt`.
+- **Sub-task 4.1 — Dual-Language LSTM Architecture Implementation** `[Track A — Contributor 1]`: Implement `DynamicSignLSTM` supporting both unimanual ASL (109 dims) and bimanual ISL (228 dims) with configurable hidden units and bidirectional layers.
+- **Sub-task 4.2 — Forward Pass & Logits Computation** `[Track A — Contributor 1]`: Implement sequence forward pass, temporal mean-pooling/last-step selection, and class probability prediction.
+- **Sub-task 4.3 — Modular PyTorch Training & Validation Loops** `[Track A — Contributor 1]`: Implement cross-entropy loss, AdamW optimizer, and learning rate scheduling (`ReduceLROnPlateau`).
+- **Sub-task 4.4 — Checkpoint Serialization & Best Weights Storage** `[Track A — Contributor 1]`: Save checkpoints to `models/asl_dynamic_lstm.pt` and `models/isl_dynamic_lstm.pt`.
 
 Tasks:
 1. Define the PyTorch LSTM architecture accommodating single-hand (109-dim ASL) and dual-hand (228-dim ISL) temporal sequences, or language-specific sequence heads.
@@ -704,10 +743,10 @@ Do not continue to major integration until the basic model pipeline works.
 Focus on actual experiments across both ASL and ISL.
 
 ### Granular Sub-Tasks:
-- **Sub-task 5.1 — Extended Model Training on Full Dynamic Datasets**: Train ASL and ISL LSTM models across full training splits with early stopping.
-- **Sub-task 5.2 — Validation Monitoring & Overfitting Prevention**: Track validation loss, accuracy curves, and apply dropout regularization ($p=0.3$).
-- **Sub-task 5.3 — Comprehensive Held-Out Test Evaluation**: Evaluate accuracy, precision, recall, macro F1, and weighted F1 on held-out test splits.
-- **Sub-task 5.4 — Confusion Matrix Generation & Weak Class Analysis**: Identify challenging motion trajectories, bimanual occlusions, and transition artifacts.
+- **Sub-task 5.1 — Extended Model Training on Full Dynamic Datasets** `[Track A — Contributor 1]`: Train ASL and ISL LSTM models across full training splits with early stopping.
+- **Sub-task 5.2 — Validation Monitoring & Overfitting Prevention** `[Track A — Contributor 1]`: Track validation loss, accuracy curves, and apply dropout regularization ($p=0.3$).
+- **Sub-task 5.3 — Comprehensive Held-Out Test Evaluation** `[Track A — Contributor 1]`: Evaluate accuracy, precision, recall, macro F1, and weighted F1 on held-out test splits.
+- **Sub-task 5.4 — Confusion Matrix Generation & Weak Class Analysis** `[Track A — Contributor 1]`: Identify challenging motion trajectories, bimanual occlusions, and transition artifacts.
 
 Tasks:
 1. Train the dynamic LSTM models on ASL and ISL sequences.
@@ -743,11 +782,11 @@ Report:
 Begin integrating the trained models conceptually with the live pipeline.
 
 ### Granular Sub-Tasks:
-- **Sub-task 6.1 — Rolling Temporal Buffer Interface**: Implement thread-safe rolling feature buffer ($T=30$) accepting per-frame MediaPipe features based on active language mode (`ASL` vs `ISL`).
-- **Sub-task 6.2 — Model Startup Loader & Warmup**: Load `asl_dynamic_lstm.pt` and `isl_dynamic_lstm.pt` once at startup with device auto-detection (`CPU`/`CUDA`).
-- **Sub-task 6.3 — Real-Time Inference Dispatcher**: Perform non-blocking dynamic inference when rolling buffer is saturated with active motion.
-- **Sub-task 6.4 — Confidence Calibration & Stability Guardrails**: Apply softmax thresholding and consecutive-frame stability filters to prevent prediction flicker.
-- **Sub-task 6.5 — Fallback & Legacy Tracker Coexistence**: Preserve heuristic tracker fallback while dynamic LSTM inference is validated.
+- **Sub-task 6.1 — Rolling Temporal Buffer Interface** `[Track B — Contributor 3]`: Implement thread-safe rolling feature buffer ($T=30$) accepting per-frame MediaPipe features based on active language mode (`ASL` vs `ISL`).
+- **Sub-task 6.2 — Model Startup Loader & Warmup** `[Track B — Contributor 3]`: Load `asl_dynamic_lstm.pt` and `isl_dynamic_lstm.pt` once at startup with device auto-detection (`CPU`/`CUDA`).
+- **Sub-task 6.3 — Real-Time Inference Dispatcher** `[Track B — Contributor 3]`: Perform non-blocking dynamic inference when rolling buffer is saturated with active motion.
+- **Sub-task 6.4 — Confidence Calibration & Stability Guardrails** `[Track B — Contributor 3]`: Apply softmax thresholding and consecutive-frame stability filters to prevent prediction flicker.
+- **Sub-task 6.5 — Fallback & Legacy Tracker Coexistence** `[Track B — Contributor 3]`: Preserve heuristic tracker fallback while dynamic LSTM inference is validated.
 
 Tasks:
 1. Design rolling temporal feature buffers that accommodate both single-hand ASL streams and dual-hand ISL streams based on active language mode.
@@ -779,11 +818,11 @@ Report:
 Focus on converting recognized signs into meaningful language for both ASL and ISL.
 
 ### Granular Sub-Tasks:
-- **Sub-task 7.1 — Structured Sign Sequence Buffer**: Implement sequence buffer consuming static tokens (from Contributor 1) and dynamic tokens (from Contributor 2).
-- **Sub-task 7.2 — Duplicate Token Suppression & Debouncing**: Implement temporal debounce and consecutive duplicate suppression window.
-- **Sub-task 7.3 — Sign Boundary Detection & Word Segmentation**: Detect sign pauses and transitions using hand velocity and resting poses.
-- **Sub-task 7.4 — Language-Specific Grammar Transformations**: Implement deterministic rule-based sentence transformations for ASL (topic-comment) and ISL (SOV sentence patterns).
-- **Sub-task 7.5 — Capitalization, Punctuation & Output Formatting**: Apply automatic capitalization, punctuation insertion, and final English sentence composition.
+- **Sub-task 7.1 — Structured Sign Sequence Buffer** `[Track B — Contributor 3]`: Implement sequence buffer consuming static tokens (from Contributor 1) and dynamic tokens (from Track A/B dynamic recognition).
+- **Sub-task 7.2 — Duplicate Token Suppression & Debouncing** `[Track B — Contributor 3]`: Implement temporal debounce and consecutive duplicate suppression window.
+- **Sub-task 7.3 — Sign Boundary Detection & Word Segmentation** `[Track B — Contributor 3]`: Detect sign pauses and transitions using hand velocity and resting poses.
+- **Sub-task 7.4 — Language-Specific Grammar Transformations** `[Track B — Contributor 3]`: Implement deterministic rule-based sentence transformations for ASL (topic-comment) and ISL (SOV sentence patterns).
+- **Sub-task 7.5 — Capitalization, Punctuation & Output Formatting** `[Track B — Contributor 3]`: Apply automatic capitalization, punctuation insertion, and final English sentence composition.
 
 Tasks:
 1. Implement a structured sign sequence buffer handling tokens from both ASL and ISL recognition engines.
@@ -827,10 +866,10 @@ Do not claim unrestricted language translation.
 Prepare your modules for integration into the complete UNMUTE pipeline.
 
 ### Granular Sub-Tasks:
-- **Sub-task 8.1 — End-to-End Pipeline Integration Verification**: Test integration of static/dynamic recognition with sequence buffer and NLP pipeline in live WebSocket stream.
-- **Sub-task 8.2 — Multi-Modal Latency Benchmarking**: Measure per-frame inference latency, sequence buffer delay, and sentence formulation latency ($\le 25\text{ ms}$ total).
-- **Sub-task 8.3 — Comprehensive Failure Mode Documentation**: Document edge cases (bimanual hand swap, fast sign transitions, ungrammatical input sequences).
-- **Sub-task 8.4 — Final Technical Documentation & Handover Report**: Author technical documentation covering dynamic LSTM models, sequence buffer APIs, and NLP grammar rules.
+- **Sub-task 8.1 — End-to-End Pipeline Integration Verification** `[Track B — Contributor 3]`: Test integration of static/dynamic recognition with sequence buffer and NLP pipeline in live WebSocket stream.
+- **Sub-task 8.2 — Multi-Modal Latency Benchmarking** `[Track B — Contributor 3]`: Measure per-frame inference latency, sequence buffer delay, and sentence formulation latency ($\le 25\text{ ms}$ total).
+- **Sub-task 8.3 — Comprehensive Failure Mode Documentation** `[Track B — Contributor 3]`: Document edge cases (bimanual hand swap, fast sign transitions, ungrammatical input sequences).
+- **Sub-task 8.4 — Final Technical Documentation & Handover Report** `[Track B — Contributor 3]`: Author technical documentation covering dynamic integration, sequence buffer APIs, and NLP grammar rules (paired with Track A ML docs).
 
 Tasks:
 1. Test static/dynamic prediction interfaces for both ASL and ISL with the backend contributor.
@@ -861,25 +900,25 @@ Provide a final implementation report containing:
 
 # REQUIRED DELIVERABLES
 
-Before considering your contribution complete, provide:
+Before considering your contribution complete, provide (evenly split across Track A & Track B on `contributor-2-dynamic-nlp`):
 
-1. Dynamic recognition audit.
-2. Dynamic vocabulary selection.
-3. Temporal dataset representation.
-4. Sequence preprocessing pipeline.
-5. Train/validation/test strategy.
-6. Working PyTorch LSTM.
-7. Dynamic training script.
-8. Dynamic evaluation script.
-9. Saved model checkpoint.
-10. Label mapping.
-11. Actual evaluation results, if training was completed.
-12. Real-time temporal buffering design or implementation.
-13. Structured sequence buffer.
-14. Duplicate suppression strategy.
-15. Rule-based sentence formation module.
-16. Backend integration instructions.
-17. Final implementation report.
+1. `[Track B — Contributor 3]` Dynamic recognition audit (`reports/dynamic_tracker_audit.md`).
+2. `[Track A — Contributor 1]` Dynamic vocabulary selection.
+3. `[Track A — Contributor 1]` Temporal dataset representation.
+4. `[Track A — Contributor 1]` Sequence preprocessing pipeline (`ml/dynamic/sequence_preparation.py`).
+5. `[Track A — Contributor 1]` Train/validation/test strategy (zero-leakage video-level splits).
+6. `[Track A — Contributor 1]` Working PyTorch LSTM (`ml/dynamic/dynamic_lstm.py`).
+7. `[Track A — Contributor 1]` Dynamic training script (`ml/dynamic/train_dynamic.py`).
+8. `[Track A — Contributor 1]` Dynamic evaluation script (`ml/dynamic/evaluate_dynamic.py`).
+9. `[Track A — Contributor 1]` Saved model checkpoint (`models/asl_dynamic_lstm.pt`, `models/isl_dynamic_lstm.pt`).
+10. `[Track A — Contributor 1]` Label mapping (`data/asl_dynamic_manifest.json`, `data/isl_dynamic_manifest.json`).
+11. `[Track A — Contributor 1]` Actual evaluation results & signer invariance benchmark, if training was completed.
+12. `[Track B — Contributor 3]` Real-time temporal buffering design or implementation (`sign_engine/dynamic_recognizer.py` + `temporal_tracker.py` fallback coexistence).
+13. `[Track B — Contributor 3]` Structured sequence buffer (`sign_engine/sequence_buffer.py` bridged to `nlp/sequence_buffer.py`).
+14. `[Track B — Contributor 3]` Duplicate suppression strategy.
+15. `[Track B — Contributor 3]` Rule-based sentence formation module extensions (`nlp/`).
+16. `[Track B — Contributor 3]` Backend & UI integration instructions (`backend/main.py` port `8505`, 5-finger trajectory trails & compound 3D dispatch).
+17. `[Track B — Contributor 3]` Final implementation report & E2E system metrics (`evaluation/system_metrics.py`, `reports/contributor_2_split_handover.md`).
 
 ---
 
@@ -942,11 +981,11 @@ Contributor 1 has deployed three major platform capabilities:
 
 You MUST integrate these additions directly into your upcoming schedule as follows:
 
-### Week 3 — Sequence Modeling & Invariant Dynamic Feature Dataset
-- **Self-Phalange Normalization for Trajectories**: In your temporal sequence feature pipeline (`ml/data/prepare_dynamic_dataset.py`), do NOT normalize coordinates by raw bounding box pixels or palm ratios. Apply Contributor 1's invariant phalanx vector normalization across each frame in the rolling window (T = 30) so dynamic gestures (`HELLO`, `THANK YOU`, `YES`, `NO`) remain invariant to signer hand size and distance.
+### Week 3 — Sequence Modeling & Invariant Dynamic Feature Dataset `[Track A — Contributor 1]`
+- **Self-Phalange Normalization for Trajectories**: In your temporal sequence feature pipeline (`ml/dynamic/sequence_preparation.py`), do NOT normalize coordinates by raw bounding box pixels or palm ratios. Apply Contributor 1's invariant phalanx vector normalization across each frame in the rolling window (T = 30) so dynamic gestures (`HELLO`, `THANK YOU`, `YES`, `NO`) remain invariant to signer hand size and distance.
 - **Dynamic Dataset Export**: Ensure sequence `.npz` archives use the 109-dim (ASL) and 228-dim (ISL) feature vectors generated from the normalized landmarks.
 
-### Week 4 — Real-Time Dynamic Inference & High-Contrast 5-Finger Palette
+### Week 4 — Real-Time Dynamic Inference & High-Contrast 5-Finger Palette `[Track B — Contributor 3]`
 - **Fingertip Motion Path Overlays**: When rendering historical motion trails in `temporal_tracker.py` or the client HUD:
   - Thumb trajectory: `#ff9f1c` (Amber)
   - Index trajectory: `#00f0ff` (Cyan)
@@ -955,11 +994,11 @@ You MUST integrate these additions directly into your upcoming schedule as follo
   - Pinky trajectory: `#f72585` (Hot Pink)
 - **Port 8505 Client Socket**: Connect real-time dynamic inference WebSockets to `ws://127.0.0.1:8505/ws/live-stream`.
 
-### Week 5 & Week 6 — Multi-Modal Fusion & Sequence-to-3D Guide Interaction
+### Week 5 & Week 6 — Multi-Modal Fusion & Sequence-to-3D Guide Interaction `[Track B — Contributor 3]`
 - **Compound Sign 3D Guide Dispatch**: When the sequence accumulator recognizes dynamic multi-sign glosses (e.g. `["HELLO", "THANK YOU"]`), expose structured tokens so the UI can invoke `openInspectorModal(signName)` for any token, allowing signers to view the WebGL 3D volumetric model and play the formation animation guide.
 - **Port 8505 Test Client**: Configure all integration tests to target `http://localhost:8505`.
 
-### Week 7 & Week 8 — Dynamic Model Evaluation & Final Delivery
-- **Signer Invariance Benchmarking**: Evaluate dynamic recognition accuracy across diverse signers (slender, broad, and child hands) to verify that sequence models maintain the invariance guarantees established by Contributor 1.
-- **Zero-Port-Clash Launch**: Ensure all scripts run out-of-the-box on dedicated port `8505`.
+### Week 7 & Week 8 — Dynamic Model Evaluation & Final Delivery `[Split: Signer Invariance -> Track A (C1); Port 8505 Launch & E2E -> Track B (C3)]`
+- **Signer Invariance Benchmarking `[Track A — Contributor 1]`**: Evaluate dynamic recognition accuracy across diverse signers (slender, broad, and child hands) to verify that sequence models maintain the invariance guarantees established by Contributor 1.
+- **Zero-Port-Clash Launch `[Track B — Contributor 3]`**: Ensure all scripts run out-of-the-box on dedicated port `8505`.
 
