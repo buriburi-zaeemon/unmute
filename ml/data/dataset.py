@@ -103,11 +103,14 @@ def get_dataloaders(
     val_ds = StaticSignDataset(npz_path=val_path)
     test_ds = StaticSignDataset(npz_path=test_path)
 
+    drop_trailing_singleton = len(train_ds) > batch_size and (len(train_ds) % batch_size == 1)
+
     loaders = {
         "train": DataLoader(
             train_ds,
             batch_size=batch_size,
             shuffle=True,
+            drop_last=drop_trailing_singleton,
             num_workers=num_workers,
             pin_memory=pin_memory,
         ),

@@ -133,15 +133,15 @@ python stop.py
 
 ## 📡 API Reference
 
-- `GET /api/status` - System health check, active model type, and supported languages (`["ASL", "ISL"]`).
-- `POST /api/predict-frame` - Single-frame base64/binary image landmark extraction and sign prediction.
-- `WS /ws/live-stream` - Bi-directional real-time WebSocket for live camera streaming and HUD prediction feeds.
+- `GET /api/status` - System health check, loaded static MLP checkpoints (`ml_models_loaded`), and supported languages (`["ASL", "ISL"]`).
+- `POST /api/predict-frame` - Single-frame base64 image landmark extraction and sign prediction supporting `language: "ASL" | "ISL"` and `recognition_mode: "hybrid" | "mlp" | "heuristic"` (with `ml_prediction` telemetry).
+- `WS /ws/live-stream` - Bi-directional real-time WebSocket for live camera streaming supporting runtime `{"type": "config", "language": "ASL" | "ISL", "recognition_mode": "..."}` updates.
 - `POST /api/upload-video` - Uploads a video file and triggers asynchronous processing.
 - `GET /api/video-status/{job_id}` - Polls video processing progress (0% - 100%).
 - `GET /api/video-result/{job_id}` - Retrieves timestamped translation segments, sentence transcripts, and subtitles.
-- `GET /api/video-file/{filename}` - Streams processed video file with HTTP Range support for synchronized playback.
+- `GET /api/video-file/{job_id}` - Streams processed video file with HTTP Range support for synchronized playback.
 - `GET /api/export-subtitles/{job_id}?format=srt` - Downloads `.srt`, `.vtt`, `.json`, or `.txt` subtitle files.
-- `GET /api/dictionary` - Returns full bilingual ASL & ISL dictionary vocabulary, tips, and reference landmarks.
+- `GET /api/dictionary` - Returns ASL dictionary vocabulary, anatomical descriptions, and tips.
 - `POST /api/custom-gesture/save` - Records and persists custom gesture training samples to disk.
 - `GET /api/custom-gesture/list` - Lists all registered custom gestures.
 - `DELETE /api/custom-gesture/{gesture_name}` - Deletes a custom gesture.
@@ -153,14 +153,21 @@ python stop.py
 ```text
 unmute/
 ├── backend/                  # FastAPI web server and routing layer
-│   └── main.py               # REST endpoints, WebSocket handler, and static file serving
+│   └── main.py               # REST endpoints, WebSocket handler, dual ASL/ISL routing & static serving
 ├── sign_engine/              # Sign recognition core engine
-│   ├── landmark_extraction.py# MediaPipe hand landmark extraction (21 3D points)
+│   ├── landmark_extractor.py # MediaPipe hand landmark extraction (1 or 2 hands)
 │   ├── feature_engineering.py# Invariant feature extraction (109-dim ASL / 228-dim ISL)
-│   ├── asl_classifier.py     # Hybrid anatomical rule-based & legacy ML classifier
+│   ├── asl_classifier.py     # Person-invariant anatomical rule & decision-hierarchy classifier
 │   ├── temporal_tracker.py   # Rolling window (36 frames) dynamic gesture tracker
-│   ├── custom_gestures.py    # Live k-NN custom gesture recorder & trainer
+│   ├── gesture_trainer.py    # Live k-NN custom gesture recorder & trainer
 │   └── video_processor.py    # Offline video processing & keyframe subtitle pipeline
+├── nlp/                      # Structured sign token & sentence formation layer
+│   ├── token_schema.py       # Dual-language Token contract (ASL / ISL)
+│   ├── token_normalizer.py   # Lexicon normalization & synonym mapping
+│   ├── sequence_buffer.py    # Confidence filtering & duplicate token suppression
+│   ├── grammar_rules.py      # Deterministic ASL Topic-Comment & ISL SOV rules
+│   ├── sentence_processor.py # Capitalization, punctuation & phrase formatting
+│   └── vocabulary.py         # Controlled pronouns, time markers & verb conjugations
 ├── ml/                       # Machine Learning foundation & static recognition
 │   ├── data/                 # Data preparation, labels, and PyTorch datasets
 │   │   ├── labels.py         # Canonical class definitions for ASL (41) and ISL (44)
@@ -171,32 +178,49 @@ unmute/
 │   │   └── static_mlp.py     # StaticASL_MLP and StaticISL_MLP with ResidualBlock skip connections
 │   ├── training/             # Training & optimization pipelines
 │   │   └── train_static.py   # Modular PyTorch training CLI with early stopping and augmentation
-│   ├── evaluation/           # Model evaluation and metric computation suite
+│   ├── inference/            # Decoupled runtime static inference & hysteresis stabilization
+│   │   ├── static_predictor.py # StaticSignPredictor (109/228 validation, tau=0.65, TemporalHysteresisSmoother)
+│   │   ├── example_usage.py  # Self-contained ASL/ISL landmark inference demo
+│   │   └── CONTRACT.md       # FastAPI and Contributor 3 JSON integration contract
+│   ├── evaluation/           # Model evaluation, robustness, and parity benchmarks
 │   │   ├── evaluate_static.py# Classification metrics and confusion matrix generator
-│   │   └── robustness_test.py# Noise resilience, single-hand fallback, and RF comparative benchmark
+│   │   ├── robustness_test.py# Noise resilience, single-hand fallback, and RF comparative benchmark
+│   │   └── integration_benchmark.py # Feature parity, CPU latency & diverse geometry benchmark
 │   ├── legacy_rf_audit.py    # Audit suite for legacy Random Forest model
 │   └── dataset_recommendation.md # Dataset strategy and anatomical sign catalogs
 ├── static/                   # Frontend single-page application
 │   ├── index.html            # Web interface layout and modal templates
-│   ├── app.js                # WebSocket streaming, Canvas HUD, and UI controller
-│   └── styles.css            # Responsive styling, light/dark theme variables
+│   ├── app.js                # WebSocket streaming, Canvas HUD, Three.js visualizer & UI controller
+│   ├── styles.css            # Responsive styling, light/dark theme variables
+│   ├── three.min.js          # Three.js r128 WebGL 3D library
+│   └── OrbitControls.js      # Three.js interactive camera orbit controls
 ├── models/                   # Serialized machine learning models and baselines
 │   ├── asl_rf_model.joblib   # Legacy Random Forest baseline model (109 features)
-│   ├── asl_static_mlp.pt     # Trained PyTorch ASL Static MLP checkpoint
-│   └── isl_static_mlp.pt     # Trained PyTorch ISL Static MLP checkpoint
-├── reports/                  # Generated model evaluation reports and confusion matrices
+│   ├── asl_static_mlp.pt     # Trained PyTorch ASL Static MLP checkpoint (133,417 params)
+│   ├── isl_static_mlp.pt     # Trained PyTorch ISL Static MLP checkpoint (525,100 params)
+│   ├── asl_training_history.json # ASL optimization history log
+│   ├── isl_training_history.json # ISL optimization history log
+│   ├── hand_landmarker.task  # MediaPipe HandLandmarker model asset
+│   └── gesture_recognizer.task # MediaPipe GestureRecognizer asset
+├── reports/                  # Generated evaluation reports, benchmarks & handover docs
 │   ├── asl_evaluation_report.json   # ASL classification metrics breakdown
 │   ├── asl_confusion_matrix.png     # High-resolution ASL confusion matrix heatmap
 │   ├── isl_evaluation_report.json   # ISL classification metrics breakdown
 │   ├── isl_confusion_matrix.png     # High-resolution ISL confusion matrix heatmap
-│   └── model_comparison_report.json # Robustness testing and legacy baseline comparison
+│   ├── model_comparison_report.json # Robustness testing and legacy baseline comparison
+│   ├── week7_integration_benchmark.json # Live parity, CPU latency & diverse geometry results
+│   └── contributor_1_handover.md    # Formal 13-point Contributor 1 final handover report
 ├── tests/                    # Automated pytest test suite
-│   ├── test_backend.py       # REST and WebSocket endpoint integration tests
+│   ├── test_backend.py       # REST endpoint integration tests
 │   ├── test_sign_engine.py   # Landmark, feature engineering, and classifier tests
 │   ├── test_ml_data.py       # Label mappings, dual features, zero-leakage splits tests
 │   ├── test_static_mlp.py    # PyTorch Static MLP architectures and training tests
 │   ├── test_evaluation.py    # Evaluation metrics, confusion matrix, and schema tests
-│   └── test_robustness.py    # Augmentation transforms, class weights, and fallback tests
+│   ├── test_robustness.py    # Augmentation transforms, class weights, and fallback tests
+│   ├── test_inference.py     # StaticSignPredictor validation, fallback & thresholding tests
+│   ├── test_integration_e2e.py # Parity, CPU latency, hysteresis smoother & WS E2E tests
+│   ├── test_nlp_week2.py     # Structured Token & SequenceBuffer unit tests
+│   └── test_nlp_week3.py     # ASL/ISL grammar engine & subtitle export tests
 ├── agent/                    # Contributor documentation, master plans, and audit reports
 │   └── docs/                 # Contributor prompts, weekly roadmaps, and audit files
 ├── architecture.puml         # Authoritative PlantUML system architecture diagram
@@ -238,6 +262,13 @@ python -m ml.training.train_static --language ASL --epochs 30 --patience 7 --use
 python -m ml.training.train_static --language ISL --epochs 30 --patience 7 --use-residual --augment --weighted-loss
 ```
 
+### Static Runtime Inference & Integration Contract
+To run standalone ASL/ISL inference (with confidence threshold $\tau = 0.65$, single-hand ISL fallback, and `TemporalHysteresisSmoother`):
+```bash
+python ml/inference/example_usage.py
+```
+See [`ml/inference/CONTRACT.md`](ml/inference/CONTRACT.md) and [`reports/contributor_1_handover.md`](reports/contributor_1_handover.md) for JSON schemas, NLP `Token` adaptation, and integration instructions.
+
 ### Evaluate Static Recognition Models
 To run standalone evaluation on held-out test splits, compute classification metrics, and export high-resolution confusion matrix heatmaps:
 ```bash
@@ -251,12 +282,13 @@ Generated reports are stored in `reports/`:
 - `reports/asl_evaluation_report.json` and `reports/asl_confusion_matrix.png`
 - `reports/isl_evaluation_report.json` and `reports/isl_confusion_matrix.png`
 
-### Robustness Testing & Baseline Comparison
-To evaluate model resilience under escalating Gaussian feature perturbations ($\sigma \in [0.01, 0.10]$), quantify ISL single-hand fallback retention, and benchmark against the legacy Random Forest baseline:
+### Robustness Testing & Integration Parity Benchmarks
+To evaluate noise resilience, ISL single-hand fallback retention, legacy RF comparison, live-vs-training feature parity, and CPU end-to-end latency:
 ```bash
 python -m ml.evaluation.robustness_test --output reports/model_comparison_report.json
+python -m ml.evaluation.integration_benchmark --output reports/week7_integration_benchmark.json
 ```
-Findings and degradation metrics are exported to `reports/model_comparison_report.json`.
+Findings are exported to `reports/model_comparison_report.json` and `reports/week7_integration_benchmark.json` *(note: current `.pt` checkpoints reflect synthetic benchmark splits; see `reports/contributor_1_handover.md` for full honest status vs real Kaggle/ISLRTC retraining)*.
 
 ---
 

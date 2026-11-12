@@ -10,27 +10,27 @@
     "device": "cpu",
     "iterations": 300,
     "asl_end_to_end": {
-      "mean_ms": 0.8114,
-      "p50_ms": 0.6958,
-      "p95_ms": 1.2302,
-      "p99_ms": 1.3178,
-      "estimated_max_fps": 1232,
+      "mean_ms": 0.8276,
+      "p50_ms": 0.6895,
+      "p95_ms": 1.2923,
+      "p99_ms": 1.5556,
+      "estimated_max_fps": 1208,
       "meets_10ms_target": true
     },
     "isl_dual_end_to_end": {
-      "mean_ms": 1.4352,
-      "p50_ms": 1.1433,
-      "p95_ms": 1.9951,
-      "p99_ms": 2.0585,
+      "mean_ms": 1.4351,
+      "p50_ms": 1.1407,
+      "p95_ms": 2.1427,
+      "p99_ms": 2.5255,
       "estimated_max_fps": 696,
       "meets_10ms_target": true
     },
     "isl_fallback_end_to_end": {
-      "mean_ms": 0.8797,
-      "p50_ms": 0.7211,
-      "p95_ms": 1.2293,
-      "p99_ms": 1.3067,
-      "estimated_max_fps": 1136,
+      "mean_ms": 0.7366,
+      "p50_ms": 0.6786,
+      "p95_ms": 1.1924,
+      "p99_ms": 1.2888,
+      "estimated_max_fps": 1357,
       "meets_10ms_target": true
     }
   },

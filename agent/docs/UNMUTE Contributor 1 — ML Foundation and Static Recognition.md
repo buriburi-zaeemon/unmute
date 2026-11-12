@@ -728,23 +728,21 @@ Stop and report:
 
 ---
 
-## WEEK 8 — Final Evaluation & Handover (Oct 11 – Oct 18, 2026)
+## WEEK 8 — Final Evaluation & Handover (Oct 11 – Oct 18, 2026; Completed Nov 05 – Nov 12, 2026)
 
-### Granular Sub-Tasks:
-- **Sub-task 8.1 — Comprehensive Final Model Evaluation**:
-  - Run exhaustive evaluation across final test splits for both ASL and ISL.
-  - Generate final high-resolution confusion matrix heatmaps and per-class metrics.
-- **Sub-task 8.2 — Codebase Cleanup & Reproducibility Verification**:
-  - Remove transient debug scripts, scratch files, and non-essential logs while preserving gold checkpoints.
-  - Verify end-to-end reproducibility of dataset preparation and training scripts.
-- **Sub-task 8.3 — Comprehensive Contributor 1 Handover Documentation**:
-  - Author formal handover documentation (`reports/contributor_1_handover.md`) detailing architecture, checkpoints, and integration API.
-  - Update `README.md` with complete model usage, dual-language capabilities, and evaluation benchmarks.
-- **Sub-task 8.4 — System Architecture Finalization**:
-  - Update `architecture.puml` reflecting the complete dual-language production inference pipeline with constant title and 100% unique arrow colors.
+### Granular Sub-Tasks (Delivered & Verified):
+- **Sub-task 8.1 — Comprehensive Final Model Evaluation** (`8172c82`):
+  - Run exhaustive evaluation across final test splits for both ASL and ISL (`ml/evaluation/evaluate_static.py`, `robustness_test.py`, `integration_benchmark.py`).
+  - Refresh final confusion matrix heatmaps and per-class metric reports in `reports/`.
+- **Sub-task 8.2 — Codebase Cleanup & Reproducibility Verification** (`beabff1`):
+  - Fix DataLoader trailing singleton BatchNorm edge case (`ml/data/dataset.py`), verify ASL/ISL dataset + training reproducibility in isolated run, update `requirements.txt` (`joblib>=1.3.0`, `pydantic>=2.0.0`), and verify `.gitignore` exclusions.
+- **Sub-task 8.3 — Comprehensive Contributor 1 Handover Documentation** (`0db58e6`):
+  - Author formal 13-point handover documentation (`reports/contributor_1_handover.md`) detailing architecture, checkpoints, honest limitations, and integration API.
+  - Update `README.md` with complete model usage, `ml/inference/` modules, dual-language API routes, and evaluation benchmarks.
+- **Sub-task 8.4 — System Architecture Finalization** (`d145c87`):
+  - Finalize `architecture.puml` reflecting the complete end-to-end production pipeline with constant title and 81/81 unique arrow hex colors.
 - **Sub-task 8.5 — Final Validation & Release Merge**:
-  - Run full regression test suite (`pytest tests/ -v`).
-  - Perform final squash-merge into `main`, verify, and push.
+  - Run full regression test suite (`pytest tests/ -v`) across `contributor-1-ml-foundation` and after local squash-merge into `main`.
 
 Focus on:
 - Final model evaluation for both ASL and ISL.
@@ -1005,4 +1003,22 @@ un.py and stop.py to prevent port collisions with 8080, 8000, and 3000.
 
 ## 3. Remaining Work for Week 8
 - Final evaluation report refresh, pipeline reproducibility verification, dependency & `.gitignore` audit, formal 13-point `reports/contributor_1_handover.md`, and final `README.md` / `architecture.puml` synchronization.
+
+---
+
+# FINAL PAUSE-AND-REPORT CHECKPOINT — END OF WEEK 8
+
+1. **Completed ASL & ISL Components**:
+   - Dual feature engineering (`109-dim` ASL, `228-dim` ISL), zero-leakage `70/15/15` data splits (`ml/data/`), residual static MLPs (`StaticASL_MLP` with `133,417` params, `StaticISL_MLP` with `525,100` params), training & evaluation pipelines (`ml/training/`, `ml/evaluation/`), decoupled runtime predictor (`ml/inference/StaticSignPredictor`, $\tau = 0.65$, 1-hand fallback adapter), `TemporalHysteresisSmoother`, dual `"ASL" | "ISL"` FastAPI routing (`backend/main.py` hybrid/mlp/heuristic modes), Three.js 3D hand visualizer, and scale-normalized geometric `ASLClassifier`.
+2. **Testing & Final Regression**:
+   - Complete suite verified across all 8 test modules (including `tests/test_inference.py`, `tests/test_integration_e2e.py`, `tests/test_evaluation.py`, `tests/test_robustness.py`, `tests/test_ml_data.py`, `tests/test_static_mlp.py`, `tests/test_sign_engine.py`, `tests/test_backend.py`, `tests/test_nlp_week2.py`, `tests/test_nlp_week3.py`).
+3. **Actual Evaluation Metrics (`reports/`)**:
+   - Benchmark test splits (`generate_benchmark_dataset`): ASL Acc `1.62%` (Macro F1 `0.0112`, Weighted F1 `0.0113`); ISL Acc `5.15%` (Macro F1 `0.0248`, Weighted F1 `0.0245`).
+   - Direct PyTorch CPU tensor latency `0.003 ms/sample` (vs Legacy RF `0.037 ms/sample`); end-to-end landmarks + predictor CPU latency: ASL mean `0.8276 ms` (P95 `1.2923 ms`), ISL dual mean `1.4351 ms` (P95 `2.1427 ms`).
+   - Live-vs-training feature parity: `0.0` max abs diff across all modes (`reports/week7_integration_benchmark.json`).
+   - Synthetic canonical proportion invariance (`standard`, `slender`, `broad`, `child`): `1.00` (20/20).
+4. **Full 13-Point Handover Reference**:
+   - Published in [`reports/contributor_1_handover.md`](reports/contributor_1_handover.md), documenting datasets, checkpoints, label maps, integration contracts (`ml/inference/CONTRACT.md`), known limitations (placeholder `.pt` training data vs real Kaggle ASL / ISLRTC retraining), and honest implemented-vs-planned separation.
+5. **Architecture & Dependencies Updated**:
+   - `architecture.puml` finalized with constant title and 81/81 unique arrow colors; `README.md` and `requirements.txt` (`pydantic`, `joblib` pinned) updated cleanly.
 
