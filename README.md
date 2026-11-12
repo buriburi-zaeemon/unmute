@@ -176,6 +176,10 @@ unmute/
 │   │   └── augmentations.py  # Geometric jitter, scale perturbation, and channel dropout
 │   ├── models/               # PyTorch neural network architectures
 │   │   └── static_mlp.py     # StaticASL_MLP and StaticISL_MLP with ResidualBlock skip connections
+│   ├── dynamic/              # Track A dynamic sequence foundation (Contributor 1 co-ownership)
+│   │   ├── __init__.py       # Exported sequence prep & PyTorch DataLoader abstractions
+│   │   ├── sequence_preparation.py # T=30 invariant feature extraction, WLASL filter & zero-leakage video splits
+│   │   └── dataset.py        # DynamicSequenceDataset & create_dynamic_dataloaders ((B, 30, 109/228))
 │   ├── training/             # Training & optimization pipelines
 │   │   └── train_static.py   # Modular PyTorch training CLI with early stopping and augmentation
 │   ├── inference/            # Decoupled runtime static inference & hysteresis stabilization
@@ -209,11 +213,13 @@ unmute/
 │   ├── isl_confusion_matrix.png     # High-resolution ISL confusion matrix heatmap
 │   ├── model_comparison_report.json # Robustness testing and legacy baseline comparison
 │   ├── week7_integration_benchmark.json # Live parity, CPU latency & diverse geometry results
+│   ├── dynamic_dataset_strategy.md # Track A dynamic vocabulary, WLASL survey & T=30 split spec
 │   └── contributor_1_handover.md    # Formal 13-point Contributor 1 final handover report
 ├── tests/                    # Automated pytest test suite
 │   ├── test_backend.py       # REST endpoint integration tests
 │   ├── test_sign_engine.py   # Landmark, feature engineering, and classifier tests
 │   ├── test_ml_data.py       # Label mappings, dual features, zero-leakage splits tests
+│   ├── test_dynamic_ml.py    # Track A dynamic T=30 prep, video splits & DataLoader tests
 │   ├── test_static_mlp.py    # PyTorch Static MLP architectures and training tests
 │   ├── test_evaluation.py    # Evaluation metrics, confusion matrix, and schema tests
 │   ├── test_robustness.py    # Augmentation transforms, class weights, and fallback tests

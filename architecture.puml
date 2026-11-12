@@ -153,6 +153,8 @@ package "Machine Learning Foundation (ml/)" {
   component "Static Model Evaluation Engine (ml/evaluation/evaluate_static.py)" as MLEvalEngine <<Engine>>
   component "Robustness & Benchmark Harness (ml/evaluation/robustness_test.py)" as MLRobust <<Benchmark>>
   component "Parity, Latency & Geometry Benchmark (integration_benchmark.py)" as MLIntBench <<Benchmark>>
+  component "Dynamic Sequence Preparation (ml/dynamic/sequence_preparation.py)" as MLDynPrep <<Pipeline>>
+  component "Dynamic Sequence Dataset & Loaders (ml/dynamic/dataset.py)" as MLDynDataset <<Dataset>>
 }
 
 ' ==========================================================
@@ -186,6 +188,7 @@ package "File Storage & Project Assets" {
     [asl_evaluation_report.json & asl_confusion_matrix.png]
     [isl_evaluation_report.json & isl_confusion_matrix.png]
     [model_comparison_report.json & week7_integration_benchmark.json]
+    [dynamic_dataset_strategy.md]
     [contributor_1_handover.md]
   }
 
@@ -300,5 +303,10 @@ FeatEng -[#E91E63]-> MLIntBench : Checks Runtime vs Training Feature Parity
 StaticPred -[#673AB7]-> MLIntBench : Profiles End-to-End CPU Inference Latency
 ASLClass -[#CDDC39]-> MLIntBench : Evaluates Synthetic Scale & Geometry Profiles
 MLIntBench -[#9C27B0]-> StorageReports : Exports week7_integration_benchmark.json
+
+MLLabels -[#AD1457]-> MLDynPrep : Supplies Canonical 7 ASL & 7 ISL Dynamic Classes
+FeatEng -[#004D40]-> MLDynPrep : Streams Self-Phalange Invariant 109/228 Vectors
+MLDynPrep -[#F9A825]-> MLDynDataset : Builds Fixed T=30 Zero-Leakage Sequence Batches
+MLDynDataset ..[#4527A0]..> DynamicLSTM : Target Sequence Input (B, 30, 109/228) [Track A]
 
 @enduml
