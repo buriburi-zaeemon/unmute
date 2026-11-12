@@ -220,7 +220,8 @@ unmute/
 │   ├── test_inference.py     # StaticSignPredictor validation, fallback & thresholding tests
 │   ├── test_integration_e2e.py # Parity, CPU latency, hysteresis smoother & WS E2E tests
 │   ├── test_nlp_week2.py     # Structured Token & SequenceBuffer unit tests
-│   └── test_nlp_week3.py     # ASL/ISL grammar engine & subtitle export tests
+│   ├── test_nlp_week3.py     # ASL/ISL grammar engine & subtitle export tests
+│   └── test_full_system_audit.py # Exhaustive 10-domain full-system audit suite
 ├── agent/                    # Contributor documentation, master plans, and audit reports
 │   └── docs/                 # Contributor prompts, weekly roadmaps, and audit files
 ├── architecture.puml         # Authoritative PlantUML system architecture diagram
