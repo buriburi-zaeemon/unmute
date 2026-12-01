@@ -11,7 +11,7 @@ A real-time bilingual **American Sign Language (ASL)** and **Indian Sign Languag
    - 🇮🇳 **Indian Sign Language (ISL)**: Bimanual two-handed 228-dimensional feature pipeline (109 Primary Hand + 109 Secondary Hand + 10 Inter-hand spatial/contact metrics) following **ISLRTC standards** (Ministry of Social Justice & Empowerment, Govt. of India) covering 26 bimanual alphabets (A–Z), single-handed numerals (0–9), cultural static phrases (*NAMASTE, I LOVE YOU, PEACE, OKAY, THUMBS UP, THUMBS DOWN, STOP*), and dynamic gesture sequences.
    - 🔄 **Real-Time Language Switcher**: Toggle seamlessly between ASL and ISL on the live feed and backend dispatch.
 2. **Dual Input Translation**:
-   - **Live Webcam Translation**: Ultra-low-latency real-time video stream over WebSocket with glowing HUD landmark skeleton overlay, letter accumulator, sentence composer, and Text-To-Speech (TTS).
+   - **Live Webcam Translation**: Ultra-low-latency real-time video stream over WebSocket with glowing HUD landmark skeleton overlay, live multimodal subtitle overlay, letter & token-sequence accumulator, sentence composer, and localized Text-To-Speech (`en-US` for ASL / `en-IN` for ISL) with Replay and Clear controls.
    - **Video File Translation**: Upload pre-recorded sign videos (MP4, WebM, MOV, AVI) for automated frame-by-frame analysis, timestamped interactive transcripts, synchronized subtitle playback, and `.srt`/`.vtt`/`.json`/`.txt` export.
 3. **Universal Person-Invariant Recognition Engine & Temporal Stabilization**:
    - 📐 **Self-Phalange Bone Ratio Normalization**: Each finger's straightness and extension ratio is computed relative to its own cumulative phalange bone chain ($\text{extension} = \|\mathbf{p}_{\text{TIP}} - \mathbf{p}_{\text{MCP}}\| / \sum \text{phalange segments}$), replacing fragile palm-to-finger assumptions.
@@ -134,8 +134,11 @@ python stop.py
 ## 📡 API Reference
 
 - `GET /api/status` - System health check, loaded static MLP checkpoints (`ml_models_loaded`), and supported languages (`["ASL", "ISL"]`).
-- `POST /api/predict-frame` - Single-frame base64 image landmark extraction and sign prediction supporting `language: "ASL" | "ISL"` and `recognition_mode: "hybrid" | "mlp" | "heuristic"` (with `ml_prediction` telemetry).
-- `WS /ws/live-stream` - Bi-directional real-time WebSocket for live camera streaming supporting runtime `{"type": "config", "language": "ASL" | "ISL", "recognition_mode": "..."}` updates.
+- `POST /api/predict-frame` - Single-frame base64 image landmark extraction and sign prediction supporting `language: "ASL" | "ISL"`, `recognition_mode: "hybrid" | "mlp" | "heuristic"`, and optional `session_id` (returning `ml_prediction`, `token_sequence`, `sequence_texts`, and `processed_sentence` telemetry).
+- `WS /ws/live-stream` - Bi-directional real-time WebSocket for live camera streaming supporting runtime `{"type": "config", "language": "ASL" | "ISL", "recognition_mode": "..."}` updates, `{"type": "clear_sequence"}` resets, and per-session `SequenceBuffer` + `SentenceProcessor` updates.
+- `POST /api/process-sequence` - Normalizes raw ASL/ISL token sequences into grammatical English sentences (`language`, `token_count`, `normalized_tokens`, `token_texts`, `sentence`).
+- `POST /api/sequence/clear` - Clears and resets the active session `SequenceBuffer` for a REST prediction session.
+- `GET /api/sequence/{session_id}` - Inspects current buffered NLP tokens and processed sentence for a session.
 - `POST /api/upload-video` - Uploads a video file and triggers asynchronous processing.
 - `GET /api/video-status/{job_id}` - Polls video processing progress (0% - 100%).
 - `GET /api/video-result/{job_id}` - Retrieves timestamped translation segments, sentence transcripts, and subtitles.
@@ -162,11 +165,13 @@ unmute/
 │   ├── gesture_trainer.py    # Live k-NN custom gesture recorder & trainer
 │   └── video_processor.py    # Offline video processing & keyframe subtitle pipeline
 ├── nlp/                      # Structured sign token & sentence formation layer
+│   ├── __init__.py           # Exported NLP contracts, normalizers, processor & mock harness
 │   ├── token_schema.py       # Dual-language Token contract (ASL / ISL)
 │   ├── token_normalizer.py   # Lexicon normalization & synonym mapping
 │   ├── sequence_buffer.py    # Confidence filtering & duplicate token suppression
 │   ├── grammar_rules.py      # Deterministic ASL Topic-Comment & ISL SOV rules
 │   ├── sentence_processor.py # Capitalization, punctuation & phrase formatting
+│   ├── mock_generator.py     # Deterministic ASL/ISL synthetic mock token stream test harness
 │   └── vocabulary.py         # Controlled pronouns, time markers & verb conjugations
 ├── ml/                       # Machine Learning foundation & static recognition
 │   ├── data/                 # Data preparation, labels, and PyTorch datasets
@@ -242,6 +247,9 @@ unmute/
 │   ├── test_integration_e2e.py # Parity, CPU latency, hysteresis smoother & WS E2E tests
 │   ├── test_nlp_week2.py     # Structured Token & SequenceBuffer unit tests
 │   ├── test_nlp_week3.py     # ASL/ISL grammar engine & subtitle export tests
+│   ├── test_mock_generator.py # Synthetic ASL/ISL mock token generator tests
+│   ├── test_nlp_week4.py     # /api/process-sequence & session SequenceBuffer integration tests
+│   ├── test_speech_alignment.py # Frontend speech synthesis, subtitle, replay & locale tests
 │   ├── test_full_system_audit.py # Exhaustive 10-domain full-system audit suite
 │   └── test_deep_blackbox_whitebox.py # Deep blackbox, whitebox, fuzz, concurrency & OPT suite
 ├── agent/                    # Contributor documentation, master plans, and audit reports

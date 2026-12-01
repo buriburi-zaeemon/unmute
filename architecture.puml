@@ -24,8 +24,8 @@ package "Frontend Web Application (Browser Client)" {
   end note
   component "Custom Gesture Studio" as CustomMod <<Component>>
   component "ASL Visual Dictionary (static/app.js)" as DictMod <<Component>>
-  component "Sentence Composer & Accumulator" as SentenceComp <<Component>>
-  component "Browser Text-to-Speech (Web Speech API)" as TTSEngine <<Service>>
+  component "Sentence Composer & Live Subtitles" as SentenceComp <<Component>>
+  component "Browser Text-to-Speech (Web Speech API, en-US / en-IN, Replay)" as TTSEngine <<Service>>
   component "Theme Manager (Light/Dark)" as ThemeMod <<Component>>
   database "Browser LocalStorage" as BrowserStore <<Storage>>
 }
@@ -51,6 +51,7 @@ package "FastAPI Backend Layer (backend/main.py)" {
   component "Subtitle Exporter (/api/export-subtitles)" as SubExporter <<Utility>>
   component "Dictionary Guide API (/api/dictionary)" as DictAPI <<Controller>>
   component "Custom Gesture API (/api/custom-gesture/*)" as CustomAPI <<Controller>>
+  component "Sequence Processor & Session APIs (/api/process-sequence, /api/sequence/*)" as SeqAPI <<Controller>>
 }
 
 ' ==========================================================
@@ -122,6 +123,7 @@ package "Language & NLP Processing Layer (nlp/)" {
   component "Dual-Language Token Contract (token_schema.py)" as TokenContract <<Contract>>
   component "Token Normalizer & Lexicon (token_normalizer.py)" as TokenNorm <<Module>>
   component "Structured Sequence Buffer (sequence_buffer.py)" as TokenBuffer <<Buffer>>
+  component "Mock Token Generator Harness (mock_generator.py)" as MockGen <<TestHarness>>
   component "Grammar Rules Engine (grammar_rules.py, vocabulary.py)" as GrammarEng <<Engine>>
   component "Rule-Based Sentence Processor (sentence_processor.py)" as SentenceProc <<Processor>>
   note bottom of SentenceProc
@@ -282,6 +284,12 @@ TokenNorm -[#81C784]-> TokenBuffer : Pushes Validated Token into Sliding Queue
 TokenBuffer -[#AED581]-> GrammarEng : Supplies Deduplicated Token Sequence
 GrammarEng -[#FFB74D]-> SentenceProc : Applies ASL Topic-Comment / ISL SOV Rules
 InfContract ..[#9575CD]..> TokenContract : Documents Shared JSON/Token Contract
+FrameRouter -[#00695C]-> TokenBuffer : Syncs Stable Tokens into Session SequenceBuffer
+SeqAPI -[#004D7A]-> TokenBuffer : Inspects or Clears Session SequenceBuffer
+SeqAPI -[#B00020]-> SentenceProc : Processes Raw Token Sequence into Sentence
+SentenceProc -[#C62828]-> FrameRouter : Returns processed_sentence Payload Telemetry
+MockGen ..[#6D4C41]..> TokenBuffer : Streams Synthetic ASL/ISL Scenarios for Tests
+SentenceComp -[#008394]-> SeqAPI : Resets Session Sequence Buffer on Clear
 
 ' Machine Learning Training, Checkpoint & Evaluation Flow
 StorageModels ..[#A1887F]..> MLAudit : Loads asl_rf_model.joblib for Baseline Audit
