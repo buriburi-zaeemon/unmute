@@ -137,29 +137,34 @@ class TemporalGestureTracker:
     def get_dynamic_likelihoods(self) -> Dict[str, float]:
         """Returns instantaneous likelihood scores [0..1] for dynamic gestures during continuous motion."""
         scores: Dict[str, float] = {}
-        if len(self._history) < 6:
+        if len(self._history) < 8:
             return scores
 
         recent = list(self._history)
         avg_ext = np.mean([np.mean(s.finger_extensions[1:]) for s in recent[-6:]])
 
-        # THANK YOU motion score
-        if avg_ext >= 0.50:
+        # THANK YOU motion score: Requires flat open hand originating near chin/face
+        last_snap = recent[-1]
+        if avg_ext >= 0.58 and last_snap.finger_extensions[3] >= 0.45 and last_snap.finger_extensions[4] >= 0.45:
             ys = [s.wrist_pos[1] for s in recent]
             scales = [s.palm_scale for s in recent]
+            y_start = recent[0].wrist_pos[1]
             y_drop = max(ys) - min(ys)
+            dy = recent[-1].wrist_pos[1] - y_start
             scale_grow = (scales[-1] - min(scales)) / (min(scales) + 1e-6)
 
-            # Check if moving downward or forward
-            if y_drop > 0.04 or scale_grow > 0.08:
-                scores["THANK YOU"] = min(0.96, 0.50 + y_drop * 4.0 + scale_grow * 2.0)
+            # Must originate near chin/upper chest (y_start < 0.50) and show deliberate downward/forward projection
+            if y_start < 0.50 and ((dy >= 0.08 and y_drop >= 0.08) or scale_grow >= 0.18 or (dy >= 0.05 and scale_grow >= 0.10)):
+                scores["THANK YOU"] = min(0.82, 0.45 + dy * 3.0 + scale_grow * 1.5)
 
-        # HELLO motion score
-        if avg_ext >= 0.50:
+        # HELLO motion score: Requires genuine side-to-side oscillation (waving)
+        if avg_ext >= 0.58:
             xs = [s.wrist_pos[0] for s in recent]
+            dxs = np.diff(xs)
+            sign_changes = sum(1 for i in range(len(dxs) - 1) if dxs[i] * dxs[i + 1] < -1e-6 and (abs(dxs[i]) + abs(dxs[i + 1])) > 0.005)
             x_span = max(xs) - min(xs)
-            if x_span > 0.05:
-                scores["HELLO"] = min(0.96, 0.40 + x_span * 4.0)
+            if sign_changes >= 1 and x_span >= 0.09:
+                scores["HELLO"] = min(0.82, 0.45 + x_span * 3.5)
 
         return scores
 
@@ -174,6 +179,7 @@ class TemporalGestureTracker:
         Key signals:
         1. Flat open hand (fingers 1..4 extended).
         2. Downward trajectory (Y increases in image coordinates) OR forward scale increase (hand closer to camera).
+        3. Starting position must be high near face/chin (y_start < 0.48).
         """
         recent = list(self._history)
         if len(recent) < 6:
@@ -181,14 +187,14 @@ class TemporalGestureTracker:
 
         # Open palm check across recent frames (ALL 4 fingers must be extended for THANK YOU)
         last_snap = recent[-1]
-        if last_snap.finger_extensions[3] < 0.45 or last_snap.finger_extensions[4] < 0.45:
+        if last_snap.finger_extensions[3] < 0.48 or last_snap.finger_extensions[4] < 0.48:
             return False
 
         avg_ext = np.mean([np.mean(s.finger_extensions[1:]) for s in recent[-8:]])
-        if avg_ext < 0.50:
+        if avg_ext < 0.55:
             return False
 
-        # Check sub-windows (from 6 frames up to full window)
+        # Check sub-windows (from 8 frames up to full window)
         for w_len in (8, 12, 16, 20, len(recent)):
             if len(recent) < w_len:
                 continue
@@ -198,6 +204,10 @@ class TemporalGestureTracker:
             y_end = sub[-1].wrist_pos[1]
             dy = y_end - y_start
 
+            # Must originate near chin/face
+            if y_start > 0.50:
+                continue
+
             scale_start = sub[0].palm_scale
             scale_end = sub[-1].palm_scale
             d_scale = (scale_end - scale_start) / (scale_start + 1e-6)
@@ -205,10 +215,10 @@ class TemporalGestureTracker:
             ys = [s.wrist_pos[1] for s in sub]
             y_peak_to_trough = max(ys) - min(ys)
 
-            # Condition 1: Direct downward sweep from chin (dy >= 0.045)
-            # Condition 2: Forward push towards camera (d_scale >= 0.12)
-            # Condition 3: Combined forward-downward arc (dy >= 0.03 and d_scale >= 0.06)
-            if (dy >= 0.045 and y_peak_to_trough >= 0.045) or (d_scale >= 0.12) or (dy >= 0.03 and d_scale >= 0.06):
+            # Condition 1: Direct downward sweep from chin (dy >= 0.08)
+            # Condition 2: Forward push towards camera (d_scale >= 0.18)
+            # Condition 3: Combined forward-downward arc (dy >= 0.05 and d_scale >= 0.10)
+            if (dy >= 0.08 and y_peak_to_trough >= 0.08) or (d_scale >= 0.18) or (dy >= 0.05 and d_scale >= 0.10):
                 return True
 
         return False

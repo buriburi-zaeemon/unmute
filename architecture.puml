@@ -8,7 +8,7 @@ skinparam componentStyle rectangle
 package "Frontend Web Application (Browser Client)" {
   component "Live Camera Controller (app.js)" as CamMod <<Controller>>
   component "Canvas Skeleton HUD Overlay" as CanvasHUD <<Overlay>>
-  component "Sign Language Mode Switcher (ASL/ISL)" as LangSelector <<Component>>
+  component "Language & Recognition Mode Payload" as LangSelector <<Component>>
   component "Video Upload & Subtitle Player" as UploadMod <<Component>>
   component "Interactive Practice Studio" as PracticeMod <<Component>>
   component "WebGL 3D Hand Visualizer (Three.js + OrbitControls)" as VisualizerEng <<Engine>>
@@ -16,13 +16,14 @@ package "Frontend Web Application (Browser Client)" {
     WebGL 3D Engine:
     - Volumetric Hand Mesh (Joint Spheres & Bone Cylinders)
     - Translucent Cybernetic Palm Plate
-    - Three.js OrbitControls (360° Drag, Zoom & Pan)
+    - Three.js OrbitControls (360 deg Drag, Zoom & Pan)
     - Smooth Camera Preset Glides (Front, Side, Top, Orbit)
-    - Eased Hand Formation Animation Guide
+    - Keyframed Procedural Motion (HELLO, THANK YOU, YES, NO, PLEASE, J, Z)
+    - Organic Formation Transitions (A-Z, 0-9)
     - High-Contrast 5-Finger Color System
   end note
   component "Custom Gesture Studio" as CustomMod <<Component>>
-  component "Bilingual Visual Dictionary (ASL/ISL)" as DictMod <<Component>>
+  component "ASL Visual Dictionary (static/app.js)" as DictMod <<Component>>
   component "Sentence Composer & Accumulator" as SentenceComp <<Component>>
   component "Browser Text-to-Speech (Web Speech API)" as TTSEngine <<Service>>
   component "Theme Manager (Light/Dark)" as ThemeMod <<Component>>
@@ -34,9 +35,16 @@ package "Frontend Web Application (Browser Client)" {
 ' ==========================================================
 package "FastAPI Backend Layer (backend/main.py)" {
   component "FastAPI Main Application (run.py - Port 8505)" as AppMain <<Server>>
-  component "System Health API (/api/status)" as RESTStatus <<Controller>>
+  component "System Health & Model Status API (/api/status)" as RESTStatus <<Controller>>
   component "Real-Time WebSocket Feed (/ws/live-stream)" as WSFeed <<WebSocket>>
   component "Single-Frame Predict API (/api/predict-frame)" as RESTFrame <<Controller>>
+  component "Unified Frame Inference Router (_infer_frame_sign)" as FrameRouter <<Router>>
+  note bottom of FrameRouter
+    Routing Modes:
+    - language: "ASL" | "ISL"
+    - recognition_mode: "hybrid" | "mlp" | "heuristic"
+    - Per-session Tracker + Hysteresis Smoother
+  end note
   component "Video Upload API (/api/upload-video)" as RESTUpload <<Controller>>
   component "Video Status & Result APIs (/api/video-*)" as RESTVideoRes <<Controller>>
   component "Video Stream Server (/api/video-file/{id})" as RESTVideoStream <<Controller>>
@@ -49,7 +57,7 @@ package "FastAPI Backend Layer (backend/main.py)" {
 ' Sign Recognition Core Engine
 ' ==========================================================
 package "Sign Recognition Core Engine (sign_engine/)" {
-  component "MediaPipe Hands Landmarker (1 or 2 Hands)" as MPExtractor <<Pipeline>>
+  component "MediaPipe Hand Landmarker (1-Hand & 2-Hand)" as MPExtractor <<Pipeline>>
   component "Dual-Hand Feature Engineer (feature_engineering.py)" as FeatEng <<Engine>>
   note bottom of FeatEng
     Feature Dimensions:
@@ -58,51 +66,74 @@ package "Sign Recognition Core Engine (sign_engine/)" {
       (109 Primary + 109 Secondary + 10 Inter-hand metrics)
   end note
 
-  component "Hybrid Static Classifier (asl_classifier.py)" as ASLClass <<Classifier>>
+  component "Heuristic Static Classifier (asl_classifier.py)" as ASLClass <<Classifier>>
   note bottom of ASLClass
-    Static Engine:
-    - Self-Phalange Bone Ratio Normalization
+    Static Heuristic Engine:
+    - Bone-Chain Normalized Extension Ratio (proj_tip / bone_chain)
     - Directional Phalanx Collinearity
-    - Universal Hand Proportion Invariance
-    - 3-Frame Stability Deque & Calibrated Aliases
+    - Orientation-Invariant Finger Extension Evaluator
+    - Gated Dynamic Likelihood Fusion
+    - Deterministic Disambiguation for V, R, U, K, D, 1
   end note
 
   component "Dynamic Temporal Gesture Tracker (temporal_tracker.py)" as TempTracker <<Tracker>>
   note bottom of TempTracker
     Temporal Tracker:
     - 36-Frame Rolling Window
-    - Trajectory & Velocity Heuristics
-    - 0.9s Cooldown Debounce
+    - Oscillation & Chin-Origin Gating
+    - Velocity Displacement Thresholding (>= 0.08)
+    - 0.8s-0.9s Cooldown Debounce
   end note
 
-  component "Dynamic Sequence Recognition (PyTorch LSTM)" as DynamicLSTM <<Classifier>>
-  component "Stability & Jitter Filter" as StabFilter <<Filter>>
-  component "Custom Gesture Trainer (KNN ML, k=3)" as CustTrainer <<Trainer>>
+  component "Dynamic Sequence LSTM [Planned: Contributor 2]" as DynamicLSTM <<Planned>>
+  component "Custom Gesture Trainer (gesture_trainer.py, k-NN)" as CustTrainer <<Trainer>>
   component "Asynchronous Video Processor (video_processor.py)" as VidProc <<Worker>>
+}
+
+' ==========================================================
+' Runtime Static ML Inference Layer
+' ==========================================================
+package "Runtime Static ML Inference Layer (ml/inference/)" {
+  component "Unified StaticSignPredictor (static_predictor.py)" as StaticPred <<Inference>>
+  note bottom of StaticPred
+    Runtime Predictor:
+    - Lazy/Eager Checkpoint Loaders (CPU / CUDA)
+    - Strict 109-dim ASL / 228-dim ISL Validator
+    - ISL 1-Hand Zero-Padding Fallback (is_fallback)
+    - Threshold tau=0.65 ("UNKNOWN" Rejection)
+    - Token sign_type Adapter ("static_phrase" -> "phrase")
+  end note
+
+  component "TemporalHysteresisSmoother" as HystSmoother <<Filter>>
+  note bottom of HystSmoother
+    Stabilization Buffer:
+    - Enter tau=0.65 / Exit tau=0.50 Hysteresis
+    - min_consecutive_frames=2 Flicker Guard
+    - missing_grace_frames=3 Dropout Tolerance
+  end note
+
+  component "Integration Contract & CLI Demo (CONTRACT.md, example_usage.py)" as InfContract <<Contract>>
 }
 
 ' ==========================================================
 ' Language & NLP Processing Layer
 ' ==========================================================
 package "Language & NLP Processing Layer (nlp/)" {
-  component "Structured Token Interface" as TokenContract <<Contract>>
-  note bottom of TokenContract
-    Token Schema:
-    Token(text, conf, type, lang, ts)
-  end note
-
-  component "Sequence Buffer Queue" as TokenBuffer <<Buffer>>
-  component "Rule-Based Sentence Processor & Grammar Engine" as SentenceProc <<Processor>>
+  component "Dual-Language Token Contract (token_schema.py)" as TokenContract <<Contract>>
+  component "Token Normalizer & Lexicon (token_normalizer.py)" as TokenNorm <<Module>>
+  component "Structured Sequence Buffer (sequence_buffer.py)" as TokenBuffer <<Buffer>>
+  component "Grammar Rules Engine (grammar_rules.py, vocabulary.py)" as GrammarEng <<Engine>>
+  component "Rule-Based Sentence Processor (sentence_processor.py)" as SentenceProc <<Processor>>
   note bottom of SentenceProc
-    Grammar Pipeline:
-    - ASL / ISL Transformations
-    - Pronoun & Verb Conjugation
-    - Punctuation & Capitalization
+    NLP Pipeline (ASL & ISL):
+    - Time Markers & Verb Tenses (ASL)
+    - SOV-to-SVO & Greetings (ISL)
+    - Capitalization & Question Punctuation
   end note
 }
 
 ' ==========================================================
-' Machine Learning Foundation
+' Machine Learning Foundation & Evaluation
 ' ==========================================================
 package "Machine Learning Foundation (ml/)" {
   component "Authoritative Label Mappings (ml/data/labels.py)" as MLLabels <<Module>>
@@ -115,33 +146,15 @@ package "Machine Learning Foundation (ml/)" {
   component "Legacy Model Audit Suite (ml/legacy_rf_audit.py)" as MLAudit <<Benchmark>>
   component "Data Preparation Pipeline (ml/data/prepare_dataset.py)" as MLPrep <<Pipeline>>
   component "PyTorch Dataset & DataLoader Abstractions (ml/data/dataset.py)" as MLDataset <<Dataset>>
-  component "Static ASL Recognition MLP (ml/models/static_mlp.py)" as MLModelASL <<Model>>
-  component "Static ISL Recognition MLP (ml/models/static_mlp.py)" as MLModelISL <<Model>>
-  component "Dynamic Sign Sequence LSTM (PyTorch)" as MLModelLSTM <<Model>>
+  component "Static ASL Recognition MLP (StaticASL_MLP)" as MLModelASL <<Model>>
+  component "Static ISL Recognition MLP (StaticISL_MLP)" as MLModelISL <<Model>>
   component "Training & Optimization Suite (ml/training/train_static.py)" as MLTrainEval <<Engine>>
   component "Data Augmentation Transforms (ml/data/augmentations.py)" as MLAugment <<Transformer>>
-  note bottom of MLAugment
-    Stochastic Pipeline:
-    - Gaussian Landmark Jitter
-    - Feature Scale Perturbation
-    - Feature Channel Dropout
-  end note
-
   component "Static Model Evaluation Engine (ml/evaluation/evaluate_static.py)" as MLEvalEngine <<Engine>>
-  note bottom of MLEvalEngine
-    Evaluation Engine:
-    - Classification Metrics (Accuracy, Macro/Weighted F1, Prec, Rec)
-    - High-Resolution Confusion Matrix Heatmaps (Seaborn/Matplotlib)
-    - Full Metric JSON Serialization & Reporting
-  end note
-
   component "Robustness & Benchmark Harness (ml/evaluation/robustness_test.py)" as MLRobust <<Benchmark>>
-  note bottom of MLRobust
-    Robustness Suite:
-    - Escalating Gaussian Noise Resilience
-    - ISL Single-Hand Fallback Degradation
-    - Comparative Benchmark vs Legacy Random Forest
-  end note
+  component "Parity, Latency & Geometry Benchmark (integration_benchmark.py)" as MLIntBench <<Benchmark>>
+  component "Dynamic Sequence Preparation (ml/dynamic/sequence_preparation.py)" as MLDynPrep <<Pipeline>>
+  component "Dynamic Sequence Dataset & Loaders (ml/dynamic/dataset.py)" as MLDynDataset <<Dataset>>
 }
 
 ' ==========================================================
@@ -150,9 +163,9 @@ package "Machine Learning Foundation (ml/)" {
 package "File Storage & Project Assets" {
   folder "Trained Model Weights (models/)" as StorageModels {
     [asl_rf_model.joblib (Legacy RF)]
-    [asl_static_mlp.pt (Trained ASL MLP)]
-    [isl_static_mlp.pt (Trained ISL MLP)]
-    [dynamic_lstm.pt (Trained LSTM)]
+    [asl_static_mlp.pt (133,417 params)]
+    [isl_static_mlp.pt (525,100 params)]
+    [hand_landmarker.task & gesture_recognizer.task]
   }
 
   folder "Preprocessed Feature Datasets (data/)" as StorageData {
@@ -163,36 +176,38 @@ package "File Storage & Project Assets" {
 
   folder "Uploaded & Processed Videos (uploads/)" as StorageUploads {
     [Uploaded Video Files]
-    [Keyframe Caches]
     [Generated Subtitle Transcripts (.srt, .vtt, .json)]
   }
 
-  folder "Custom Gestures" as StorageCustom {
+  folder "Custom Gestures (custom_data/)" as StorageCustom {
     [custom_gestures.json]
+    [custom_knn.joblib]
   }
 
-  folder "Evaluation Reports & Visualizations (reports/)" as StorageReports {
-    [asl_evaluation_report.json, isl_evaluation_report.json]
-    [asl_confusion_matrix.png, isl_confusion_matrix.png]
-    [model_comparison_report.json]
+  folder "Evaluation Reports & Handover (reports/)" as StorageReports {
+    [asl_evaluation_report.json & asl_confusion_matrix.png]
+    [isl_evaluation_report.json & isl_confusion_matrix.png]
+    [model_comparison_report.json & week7_integration_benchmark.json]
+    [dynamic_dataset_strategy.md]
+    [deep_code_analysis_report.md]
+    [contributor_1_handover.md]
   }
 
   folder "Client Static Web Assets (static/)" as StorageStatic {
-    [index.html]
-    [app.js]
-    [styles.css]
-    [three.min.js]
-    [OrbitControls.js]
+    [index.html, app.js, styles.css]
+    [three.min.js, OrbitControls.js]
   }
 }
 
 ' ==========================================================
-' Flow & Relationships
+' Flow & Relationships (100% Unique Hex Color Per Arrow)
 ' ==========================================================
 ' Frontend Client Flow
 CamMod -[#2E7D32]-> CanvasHUD : Draws Video Feed & Glowing HUD
-CamMod -[#0288D1]-> WSFeed : Streams JPEG Frames & Active Mode ({image, language})
-LangSelector -[#00838F]-> WSFeed : Transmits Active Sign Language ("ASL" | "ISL")
+CamMod -[#0288D1]-> RESTFrame : Posts Camera Base64 Frame Payload
+CamMod -[#009688]-> WSFeed : Connects Live Stream WebSocket Channel
+LangSelector -[#00838F]-> WSFeed : Sends Config Packet (ASL | ISL, mode)
+LangSelector -[#37474F]-> RESTFrame : Sets language & recognition_mode
 LangSelector -[#E65100]-> BrowserStore : Persists User Language Preference
 ThemeMod -[#F57C00]-> BrowserStore : Saves/Loads UI Theme Preference
 
@@ -203,7 +218,7 @@ UploadMod -[#6A1B9A]-> SubExporter : Downloads Transcripts (.srt, .vtt, .json, .
 
 PracticeMod -[#00ACC1]-> RESTFrame : Sends Single Camera Frame for Practice Verification
 PracticeMod -[#43A047]-> VisualizerEng : Renders Anatomical Target Handshape & Scoring
-DictMod -[#3949AB]-> DictAPI : Requests ASL & ISL Vocabulary Data
+DictMod -[#3949AB]-> DictAPI : Requests ASL Vocabulary & Guide Data
 DictMod -[#8E24AA]-> VisualizerEng : Renders Mini Card Skeletons & Modal Inspector
 VisualizerEng -[#1DE9B6]-> CanvasHUD : Renders Color-Coded Skeleton & 3D Visuals
 
@@ -212,79 +227,87 @@ CustomMod -[#00796B]-> CustomAPI : Fetches List of Registered Gestures
 
 ' Backend & REST Dispatch
 AppMain -[#D84315]-> StorageStatic : Serves Frontend Single Page Application
-WSFeed -[#00B0FF]-> MPExtractor : Decodes Binary Frame Bytes
-RESTFrame -[#0091EA]-> MPExtractor : Decodes Base64 Frame Image
+RESTStatus -[#5D4037]-> StaticPred : Checks ASL/ISL Model Readiness Flags
+WSFeed -[#00B0FF]-> FrameRouter : Dispatches Decoded Frame & Session State
+RESTFrame -[#0091EA]-> FrameRouter : Dispatches Base64 Frame & Request Options
+FrameRouter -[#01579B]-> MPExtractor : Selects 1-Hand (ASL) or 2-Hand (ISL) Extractor
 
 RESTUpload -[#BF360C]-> StorageUploads : Saves Ingested Video File
 RESTUpload -[#558B2F]-> VidProc : Spawns Background Video Processing Thread
 RESTVideoStream -[#E64A19]-> StorageUploads : Streams Video File Content
 CustomAPI -[#7CB342]-> CustTrainer : Records / Deletes Gesture Vectors
-CustTrainer -[#EF6C00]-> StorageCustom : Serializes Custom Samples JSON
-DictAPI -[#C2185B]-> MLLabels : Reads Canonical Class Definitions
+CustTrainer -[#EF6C00]-> StorageCustom : Serializes Custom Samples & k-NN Model
+DictAPI -[#C2185B]-> MLLabels : Aligns Canonical Vocabulary Definitions
 
-' Engine Internal Flow
-VidProc -[#5C6BC0]-> MPExtractor : Frame-by-Frame Tracking Pipeline
+' Engine & Runtime Inference Flow
+VidProc -[#5C6BC0]-> MPExtractor : Frame-by-Frame Landmark Pipeline
 VidProc -[#7E57C2]-> FeatEng : Extracts Invariant Features Per Frame
 VidProc -[#26A69A]-> ASLClass : Evaluates Static Signs Per Frame
 VidProc -[#AB47BC]-> TempTracker : Tracks Dynamic Inflections Across Frames
 VidProc -[#42A5F5]-> SubExporter : Compiles Timestamped Translation Segments
 
 MPExtractor -[#26C6DA]-> FeatEng : 21 or 42 3D Landmark Points & Handedness
-FeatEng -[#66BB6A]-> ASLClass : 109-dim (ASL) / 228-dim (ISL) Invariant Features
+FeatEng -[#66BB6A]-> ASLClass : 109-dim Normalized Geometry
 FeatEng -[#9CCC65]-> TempTracker : Real-Time Wrist & Fingertip Trajectories
-FeatEng -[#D4E157]-> DynamicLSTM : Fixed-Length Sequence Landmark Vectors
-FeatEng -[#FFA726]-> CustTrainer : Feature Vectors for k-NN Evaluation
+FeatEng -[#D4E157]-> DynamicLSTM : Fixed-Length Sequence Vectors [Planned]
+FeatEng -[#FFA726]-> CustTrainer : 109-dim Vector for k-NN Custom Matching
+FeatEng -[#F57F17]-> StaticPred : 109-dim (ASL) or 228-dim (ISL) Feature Vector
 
-ASLClass -[#FF7043]-> StabFilter : Static Frame Prediction & Confidence Score
-TempTracker -[#8D6E63]-> StabFilter : Dynamic Gesture Prediction & Cooldown State
-DynamicLSTM -[#78909C]-> StabFilter : Sequence Gesture Predictions
-CustTrainer -[#EC407A]-> StabFilter : Custom Gesture Prediction & Distance Score
+StaticPred -[#FF6F00]-> HystSmoother : Raw Label & Probability Score
+HystSmoother -[#B71C1C]-> FrameRouter : Smoothed Static Label, Stability & Fallback Flag
+ASLClass -[#FF7043]-> FrameRouter : Heuristic Classification & Top-k Candidates
+TempTracker -[#8D6E63]-> FrameRouter : Dynamic Gesture Trigger & Cooldown State
+DynamicLSTM -[#78909C]-> FrameRouter : Sequence Predictions [Planned]
+CustTrainer -[#EC407A]-> FrameRouter : Custom Gesture Override Match
 
-' NLP Integration & Frontend Speech Output
-StabFilter -[#4DB6AC]-> TokenContract : Emits Validated Token(text, conf, type, lang, ts)
-TokenContract -[#81C784]-> TokenBuffer : Pushes Stable Token into Rolling Queue
-TokenBuffer -[#AED581]-> SentenceProc : Provides Sequence of Contextual Tokens
-SentenceProc -[#FFB74D]-> WSFeed : Returns Natural Language Sentence Translation
-StabFilter -[#FF8A65]-> WSFeed : Returns Real-Time Frame HUD Landmark Payload
-StabFilter -[#BA68C8]-> RESTFrame : Returns Immediate Single-Frame Classification
-
-WSFeed -[#4FC3F7]-> SentenceComp : Delivers Live Tokens & Formed Sentence
-SentenceComp -[#4DD0E1]-> CamMod : Renders Live Subtitle Overlays & History Log
+' Response & NLP Layer Flow
+FrameRouter -[#FF8A65]-> WSFeed : Emits Prediction HUD + ml_prediction JSON
+FrameRouter -[#BA68C8]-> RESTFrame : Returns Classification + Latency Telemetry
+WSFeed -[#4FC3F7]-> SentenceComp : Streams Live Recognized Signs
+SentenceComp -[#4DD0E1]-> CamMod : Renders Live Subtitle Display & Word Count
 SentenceComp -[#F06292]-> TTSEngine : Triggers Spoken Audio via Web Speech API
 
-' Machine Learning Foundation Flow
-StorageModels ..[#A1887F]..> MLAudit : Loads asl_rf_model.joblib for Compatibility Audit
-FeatEng -[#90A4AE]-> MLAudit : Validates 109-dim Feature Parity
+StaticPred ..[#4DB6AC]..> TokenContract : to_token_dict() ("static_phrase" -> "phrase")
+TokenContract -[#7986CB]-> TokenNorm : Normalizes Synonyms & Case
+TokenNorm -[#81C784]-> TokenBuffer : Pushes Validated Token into Sliding Queue
+TokenBuffer -[#AED581]-> GrammarEng : Supplies Deduplicated Token Sequence
+GrammarEng -[#FFB74D]-> SentenceProc : Applies ASL Topic-Comment / ISL SOV Rules
+InfContract ..[#9575CD]..> TokenContract : Documents Shared JSON/Token Contract
+
+' Machine Learning Training, Checkpoint & Evaluation Flow
+StorageModels ..[#A1887F]..> MLAudit : Loads asl_rf_model.joblib for Baseline Audit
+FeatEng -[#90A4AE]-> MLAudit : Validates 109-dim Parity
 
 MLLabels -[#283593]-> MLPrep : Supplies Canonical 41 ASL & 44 ISL Class IDs
-MLPrep -[#1B5E20]-> StorageData : Exports Compressed .npz Splits & JSON Manifests
+MLPrep -[#1B5E20]-> StorageData : Exports Zero-Leakage .npz Splits & Manifests
 StorageData -[#33691E]-> MLDataset : StaticSignDataset Ingests .npz Arrays
-MLDataset -[#827717]-> MLTrainEval : Feeds Batched PyTorch Tensors to Training Loops
+MLDataset -[#827717]-> MLTrainEval : Feeds Batched Tensors (Train Dropout Guarded)
 
-FeatEng -[#F57F17]-> MLModelASL : 109-dim Invariant Tensor Input
-FeatEng -[#FF6F00]-> MLModelISL : 228-dim Bimanual Invariant Tensor Input
-FeatEng -[#B71C1C]-> MLModelLSTM : Multi-Frame Sequential Tensor Input
-
-MLTrainEval -[#880E4F]-> MLModelASL : Optimizes StaticASL_MLP Parameters
-MLTrainEval -[#4A148C]-> MLModelISL : Optimizes StaticISL_MLP Parameters
-MLTrainEval -[#311B92]-> MLModelLSTM : Optimizes Dynamic Sequence LSTM Parameters
-
-MLModelASL ..[#01579B]..> StorageModels : Persists asl_static_mlp.pt Checkpoint
+MLTrainEval -[#880E4F]-> MLModelASL : Optimizes StaticASL_MLP (133,417 params)
+MLTrainEval -[#4A148C]-> MLModelISL : Optimizes StaticISL_MLP (525,100 params)
+MLModelASL ..[#3F51B5]..> StorageModels : Persists asl_static_mlp.pt Checkpoint
 MLModelISL ..[#006064]..> StorageModels : Persists isl_static_mlp.pt Checkpoint
-MLModelLSTM ..[#004D40]..> StorageModels : Persists dynamic_lstm.pt Checkpoint
+StorageModels ..[#3E2723]..> StaticPred : Loads Trained Static MLP Weights on Startup
 
-StorageModels ..[#3E2723]..> ASLClass : Loads Trained Static MLP Models for Live Inference
-StorageModels ..[#212121]..> DynamicLSTM : Loads Trained LSTM Model for Live Inference
-
-StorageModels ..[#C51162]..> MLEvalEngine : Loads Model Weights for Performance Validation
+StorageModels ..[#C51162]..> MLEvalEngine : Loads Weights for Held-Out Evaluation
 StorageData -[#AA00FF]-> MLEvalEngine : Supplies Held-Out Test Splits (.npz)
-MLEvalEngine -[#6200EA]-> StorageReports : Exports Evaluation Metrics JSON & Heatmap PNGs
-MLLabels -[#2962FF]-> MLEvalEngine : Supplies Canonical Target Class Names
-MLDataset -[#00B8D4]-> MLEvalEngine : Supplies Test Set PyTorch DataLoader
+MLEvalEngine -[#6200EA]-> StorageReports : Exports JSON Metrics & Confusion Matrices
+MLLabels -[#2962FF]-> MLEvalEngine : Supplies Canonical Class Names
+MLDataset -[#00B8D4]-> MLEvalEngine : Supplies Test Set DataLoader
 
-MLAugment -[#FF1744]-> MLDataset : Injects On-The-Fly Geometric Training Augmentations
-StorageModels ..[#D500F9]..> MLRobust : Supplies PyTorch MLPs & Legacy RF for Robustness Audit
-StorageData -[#00E5FF]-> MLRobust : Supplies Clean & Perturbed Test Landmark Splits
+MLAugment -[#FF1744]-> MLDataset : Injects On-The-Fly Training Augmentations
+StorageModels ..[#D500F9]..> MLRobust : Supplies Static MLPs & Legacy RF
+StorageData -[#00E5FF]-> MLRobust : Supplies Clean & Noisy Test Splits
 MLRobust -[#76FF03]-> StorageReports : Exports model_comparison_report.json
+
+FeatEng -[#E91E63]-> MLIntBench : Checks Runtime vs Training Feature Parity
+StaticPred -[#673AB7]-> MLIntBench : Profiles End-to-End CPU Inference Latency
+ASLClass -[#CDDC39]-> MLIntBench : Evaluates Synthetic Scale & Geometry Profiles
+MLIntBench -[#9C27B0]-> StorageReports : Exports week7_integration_benchmark.json
+
+MLLabels -[#AD1457]-> MLDynPrep : Supplies Canonical 7 ASL & 7 ISL Dynamic Classes
+FeatEng -[#004D40]-> MLDynPrep : Streams Self-Phalange Invariant 109/228 Vectors
+MLDynPrep -[#F9A825]-> MLDynDataset : Builds Fixed T=30 Zero-Leakage Sequence Batches
+MLDynDataset ..[#4527A0]..> DynamicLSTM : Target Sequence Input (B, 30, 109/228) [Track A]
 
 @enduml

@@ -9,6 +9,8 @@ import os
 import sys
 import uuid
 import base64
+import binascii
+import math
 import asyncio
 import threading
 import json
@@ -33,6 +35,7 @@ from sign_engine.asl_classifier import ASLClassifier, RecognitionResult
 from sign_engine.temporal_tracker import TemporalGestureTracker
 from sign_engine.gesture_trainer import GestureTrainer
 from sign_engine.video_processor import VideoProcessor, VideoProcessingResult
+from ml.inference import StaticSignPredictor, TemporalHysteresisSmoother
 
 # Initialize FastAPI App
 app = FastAPI(
@@ -61,9 +64,15 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 # Core Engine Instances
 extractor = LandmarkExtractor()
+dual_extractor = LandmarkExtractor(max_num_hands=2)
 classifier = ASLClassifier()
 gesture_trainer = GestureTrainer()
 feature_engineer = FeatureEngineer()
+try:
+    static_predictor: Optional[StaticSignPredictor] = StaticSignPredictor()
+except Exception:
+    static_predictor = None
+
 video_processor = VideoProcessor(
     landmark_extractor=extractor,
     classifier=classifier,
@@ -72,6 +81,7 @@ video_processor = VideoProcessor(
 
 # Video Processing Jobs in-memory registry
 video_jobs: Dict[str, Dict[str, Any]] = {}
+video_jobs_lock = threading.Lock()
 
 
 # Pydantic Request Models
@@ -79,6 +89,27 @@ class FramePredictRequest(BaseModel):
     image_base64: str
     include_landmarks: bool = True
     session_id: Optional[str] = None
+    language: str = "ASL"
+    recognition_mode: str = "hybrid"
+
+
+VALID_RECOGNITION_MODES = ("hybrid", "mlp", "heuristic")
+
+
+def _normalize_language(language: Optional[str]) -> str:
+    lang = (language or "ASL").strip().upper()
+    if lang not in ("ASL", "ISL"):
+        raise ValueError(f"Unsupported language '{language}'. Expected 'ASL' or 'ISL'.")
+    return lang
+
+
+def _normalize_recognition_mode(recognition_mode: Optional[str]) -> str:
+    mode = (recognition_mode or "hybrid").strip().lower()
+    if mode not in VALID_RECOGNITION_MODES:
+        raise ValueError(
+            f"Unsupported recognition_mode '{recognition_mode}'. Expected one of {VALID_RECOGNITION_MODES}."
+        )
+    return mode
 
 
 class CustomGestureRequest(BaseModel):
@@ -159,14 +190,20 @@ async def get_status():
         "status": "online",
         "service": "Sign Language Translator",
         "version": "1.0.0",
+        "supported_languages": ["ASL", "ISL"],
+        "ml_models_loaded": {
+            "asl_mlp": bool(static_predictor and static_predictor.is_loaded("ASL")),
+            "isl_mlp": bool(static_predictor and static_predictor.is_loaded("ISL")),
+        },
         "custom_gestures_count": len(gesture_trainer.get_registered_gestures()),
         "dictionary_size": len(ASL_DICTIONARY_DATA),
         "supported_video_formats": ["mp4", "webm", "mov", "avi"],
     }
 
 
-# Session temporal trackers for REST / Practice Studio
+# Session temporal trackers & hysteresis smoothers for REST / Practice Studio
 session_trackers: Dict[str, Tuple[TemporalGestureTracker, float]] = {}
+session_smoothers: Dict[str, Tuple[TemporalHysteresisSmoother, float]] = {}
 
 
 def get_session_tracker(session_id: str) -> TemporalGestureTracker:
@@ -184,85 +221,193 @@ def get_session_tracker(session_id: str) -> TemporalGestureTracker:
     return tracker
 
 
+def get_session_smoother(session_id: str) -> TemporalHysteresisSmoother:
+    now = time.time()
+    expired = [s for s, (_, last_seen) in session_smoothers.items() if now - last_seen > 300]
+    for s in expired:
+        session_smoothers.pop(s, None)
+
+    if session_id not in session_smoothers:
+        session_smoothers[session_id] = (TemporalHysteresisSmoother(), now)
+
+    smoother, _ = session_smoothers[session_id]
+    session_smoothers[session_id] = (smoother, now)
+    return smoother
+
+
+def _infer_frame_sign(
+    img: np.ndarray,
+    temporal_tracker: TemporalGestureTracker,
+    frame_classifier: ASLClassifier,
+    language: str = "ASL",
+    recognition_mode: str = "hybrid",
+    include_landmarks: bool = True,
+    smoother: Optional[TemporalHysteresisSmoother] = None,
+) -> Dict[str, Any]:
+    """Unified single-frame and dual-hand inference pipeline shared by REST and WebSocket endpoints."""
+    active_extractor = dual_extractor if language == "ISL" else extractor
+    hand_result = active_extractor.extract(img)
+
+    if not hand_result.has_hands:
+        temporal_tracker.clear()
+        frame_classifier.reset_buffer()
+        state_cleared = smoother.record_missing_hand() if smoother is not None else True
+        return {
+            "has_hands": False,
+            "predicted_sign": None,
+            "confidence": 0.0,
+            "is_stable": False,
+            "language": language,
+            "recognition_mode": recognition_mode,
+            "is_bimanual": False,
+            "is_fallback": False,
+            "hands_count": 0,
+            "smoother_reset": state_cleared,
+            "hands": [],
+        }
+
+    primary_hand = hand_result.hands[0]
+    secondary_hand = hand_result.hands[1] if len(hand_result.hands) > 1 else None
+    feats = feature_engineer.extract_features(primary_hand.landmarks)
+
+    dyn_sign = temporal_tracker.update(
+        primary_hand.landmarks,
+        feats.finger_extensions,
+        feats.fingertip_distances["thumb_index"],
+    )
+    dyn_likelihoods = temporal_tracker.get_dynamic_likelihoods()
+
+    ml_prediction: Optional[Dict[str, Any]] = None
+    is_bimanual = False
+    is_fallback = False
+    inference_ms = 0.0
+
+    if language == "ISL":
+        dual_feats = feature_engineer.extract_dual_features(
+            primary_hand.landmarks,
+            secondary_hand.landmarks if secondary_hand else None,
+        )
+        is_bimanual = dual_feats.is_bimanual
+        is_fallback = not is_bimanual
+        if recognition_mode != "heuristic" and static_predictor and static_predictor.is_loaded("ISL"):
+            ml_res = static_predictor.predict(dual_feats.feature_vector, mode="ISL")
+            ml_res.is_fallback = is_fallback
+            ml_prediction = ml_res.to_dict()
+            inference_ms = ml_res.inference_ms
+    elif recognition_mode != "heuristic" and static_predictor and static_predictor.is_loaded("ASL"):
+        ml_res = static_predictor.predict(feats.feature_vector, mode="ASL")
+        ml_prediction = ml_res.to_dict()
+        inference_ms = ml_res.inference_ms
+
+    custom_pred = gesture_trainer.predict_custom(feats)
+    if custom_pred:
+        pred_sign, conf = custom_pred
+        rec_result = RecognitionResult(
+            predicted_sign=pred_sign,
+            confidence=conf,
+            is_stable=True,
+            top_predictions=[{"label": pred_sign, "confidence": conf}],
+            sign_type="custom",
+            handedness=primary_hand.handedness,
+        )
+    elif (language == "ISL" or recognition_mode == "mlp") and ml_prediction is not None:
+        raw_ml_label = ml_prediction["raw_predicted_sign"]
+        raw_ml_conf = float(ml_prediction["confidence"])
+        if smoother is not None:
+            smooth_label, smooth_conf, smooth_stable = smoother.update(raw_ml_label, raw_ml_conf)
+        else:
+            smooth_label = ml_prediction["predicted_sign"]
+            smooth_conf = raw_ml_conf
+            smooth_stable = bool(ml_prediction["is_confident"])
+
+        rec_result = RecognitionResult(
+            predicted_sign=smooth_label,
+            confidence=smooth_conf,
+            is_stable=smooth_stable,
+            top_predictions=ml_prediction["top_predictions"],
+            sign_type="control" if smooth_label == "UNKNOWN" else ml_prediction["token_sign_type"],
+            handedness=primary_hand.handedness,
+        )
+    else:
+        rec_result = frame_classifier.classify_hand(
+            primary_hand,
+            dynamic_sign=dyn_sign,
+            dynamic_likelihoods=dyn_likelihoods,
+            precomputed_features=feats,
+        )
+
+    response_data: Dict[str, Any] = {
+        "has_hands": True,
+        "predicted_sign": rec_result.predicted_sign,
+        "confidence": rec_result.confidence,
+        "is_stable": rec_result.is_stable,
+        "sign_type": rec_result.sign_type,
+        "handedness": rec_result.handedness,
+        "language": language,
+        "recognition_mode": recognition_mode,
+        "is_bimanual": is_bimanual,
+        "is_fallback": is_fallback,
+        "hands_count": len(hand_result.hands),
+        "inference_ms": inference_ms,
+        "ml_prediction": ml_prediction,
+        "top_predictions": [
+            {
+                "label": p.label if hasattr(p, "label") else p["label"],
+                "confidence": p.confidence if hasattr(p, "confidence") else p["confidence"],
+            }
+            for p in rec_result.top_predictions
+        ],
+        "finger_extensions": feats.finger_extensions,
+        "bbox": primary_hand.bbox,
+        "landmarks": primary_hand.landmarks if include_landmarks else [],
+    }
+    if include_landmarks and secondary_hand is not None:
+        response_data["secondary_landmarks"] = secondary_hand.landmarks
+
+    return response_data
+
+
 # REST Frame Inference Endpoint
 @app.post("/api/predict-frame")
 async def predict_frame(payload: FramePredictRequest):
     try:
-        # Decode base64 image
-        raw_b64 = payload.image_base64
+        try:
+            lang = _normalize_language(payload.language)
+            rec_mode = _normalize_recognition_mode(payload.recognition_mode)
+        except ValueError as val_err:
+            raise HTTPException(status_code=400, detail=str(val_err))
+
+        # Decode base64 image with strict format validation
+        raw_b64 = payload.image_base64.strip()
         if "," in raw_b64:
-            raw_b64 = raw_b64.split(",")[1]
-        img_bytes = base64.b64decode(raw_b64)
+            raw_b64 = raw_b64.split(",", 1)[1]
+        if not raw_b64:
+            raise HTTPException(status_code=400, detail="Empty base64 image payload")
+        try:
+            img_bytes = base64.b64decode(raw_b64, validate=True)
+        except (binascii.Error, ValueError):
+            raise HTTPException(status_code=400, detail="Invalid base64 image payload")
         np_arr = np.frombuffer(img_bytes, np.uint8)
         img = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
 
         if img is None:
             raise HTTPException(status_code=400, detail="Invalid image payload")
 
-        hand_result = extractor.extract(img)
-
-        if not hand_result.has_hands:
-            sess_id = payload.session_id or "default_rest_session"
-            if sess_id in session_trackers:
-                session_trackers[sess_id][0].clear()
-            classifier.reset_buffer()
-            return {
-                "has_hands": False,
-                "predicted_sign": None,
-                "confidence": 0.0,
-                "is_stable": False,
-                "hands": [],
-            }
-
-        primary_hand = hand_result.hands[0]
-        feats = feature_engineer.extract_features(primary_hand.landmarks)
-
         sess_id = payload.session_id or "default_rest_session"
         temporal_tracker = get_session_tracker(sess_id)
-        dyn_sign = temporal_tracker.update(
-            primary_hand.landmarks,
-            feats.finger_extensions,
-            feats.fingertip_distances["thumb_index"],
+        session_smoother = get_session_smoother(sess_id)
+        return _infer_frame_sign(
+            img=img,
+            temporal_tracker=temporal_tracker,
+            frame_classifier=classifier,
+            language=lang,
+            recognition_mode=rec_mode,
+            include_landmarks=payload.include_landmarks,
+            smoother=session_smoother,
         )
-        dyn_likelihoods = temporal_tracker.get_dynamic_likelihoods()
 
-        # Check custom gesture first
-        custom_pred = gesture_trainer.predict_custom(feats)
-        if custom_pred:
-            pred_sign, conf = custom_pred
-            rec_result = RecognitionResult(
-                predicted_sign=pred_sign,
-                confidence=conf,
-                is_stable=True,
-                top_predictions=[{"label": pred_sign, "confidence": conf}],
-                sign_type="custom",
-                handedness=primary_hand.handedness,
-            )
-        else:
-            rec_result = classifier.classify_hand(
-                primary_hand,
-                dynamic_sign=dyn_sign,
-                dynamic_likelihoods=dyn_likelihoods,
-            )
-
-        response_data: Dict[str, Any] = {
-            "has_hands": True,
-            "predicted_sign": rec_result.predicted_sign,
-            "confidence": rec_result.confidence,
-            "is_stable": rec_result.is_stable,
-            "sign_type": rec_result.sign_type,
-            "handedness": rec_result.handedness,
-            "top_predictions": [
-                {"label": p.label if hasattr(p, "label") else p["label"], "confidence": p.confidence if hasattr(p, "confidence") else p["confidence"]}
-                for p in rec_result.top_predictions
-            ],
-            "finger_extensions": feats.finger_extensions,
-            "bbox": primary_hand.bbox,
-            "landmarks": primary_hand.landmarks,
-        }
-
-        return response_data
-
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -273,62 +418,9 @@ async def websocket_live_stream(websocket: WebSocket):
     await websocket.accept()
     temporal_tracker = TemporalGestureTracker(window_size=36, cooldown_seconds=0.8)
     session_classifier = ASLClassifier(stability_threshold=2)
-
-    def process_frame(img: np.ndarray) -> Dict[str, Any]:
-        hand_result = extractor.extract(img)
-        if not hand_result.has_hands:
-            temporal_tracker.clear()
-            return {
-                "has_hands": False,
-                "predicted_sign": None,
-                "confidence": 0.0,
-                "is_stable": False,
-            }
-
-        primary_hand = hand_result.hands[0]
-        feats = feature_engineer.extract_features(primary_hand.landmarks)
-
-        dyn_sign = temporal_tracker.update(
-            primary_hand.landmarks,
-            feats.finger_extensions,
-            feats.fingertip_distances["thumb_index"],
-        )
-        dyn_likelihoods = temporal_tracker.get_dynamic_likelihoods()
-
-        custom_pred = gesture_trainer.predict_custom(feats)
-        if custom_pred:
-            pred_sign, conf = custom_pred
-            return {
-                "has_hands": True,
-                "predicted_sign": pred_sign,
-                "confidence": conf,
-                "is_stable": True,
-                "sign_type": "custom",
-                "handedness": primary_hand.handedness,
-                "landmarks": primary_hand.landmarks,
-                "bbox": primary_hand.bbox,
-                "top_predictions": [{"label": pred_sign, "confidence": conf}],
-            }
-        else:
-            rec_result = session_classifier.classify_hand(
-                primary_hand,
-                dynamic_sign=dyn_sign,
-                dynamic_likelihoods=dyn_likelihoods,
-            )
-            return {
-                "has_hands": True,
-                "predicted_sign": rec_result.predicted_sign,
-                "confidence": rec_result.confidence,
-                "is_stable": rec_result.is_stable,
-                "sign_type": rec_result.sign_type,
-                "handedness": rec_result.handedness,
-                "landmarks": primary_hand.landmarks,
-                "bbox": primary_hand.bbox,
-                "top_predictions": [
-                    {"label": p.label if hasattr(p, "label") else p["label"], "confidence": p.confidence if hasattr(p, "confidence") else p["confidence"]}
-                    for p in rec_result.top_predictions
-                ],
-            }
+    session_smoother = TemporalHysteresisSmoother()
+    session_language = "ASL"
+    session_mode = "hybrid"
 
     try:
         while True:
@@ -342,11 +434,28 @@ async def websocket_live_stream(websocket: WebSocket):
                 if text_data:
                     try:
                         req = json.loads(text_data)
+                        if "language" in req:
+                            new_lang = _normalize_language(req.get("language"))
+                            if new_lang != session_language:
+                                session_smoother.reset()
+                            session_language = new_lang
+                        if "recognition_mode" in req:
+                            session_mode = _normalize_recognition_mode(req.get("recognition_mode"))
                         raw_b64 = req.get("image_base64", "")
                         if raw_b64:
                             if "," in raw_b64:
                                 raw_b64 = raw_b64.split(",")[1]
                             img_bytes = base64.b64decode(raw_b64)
+                        elif req.get("type") == "config" or "language" in req or "recognition_mode" in req:
+                            await websocket.send_json({
+                                "type": "config_ack",
+                                "language": session_language,
+                                "recognition_mode": session_mode,
+                            })
+                            continue
+                    except ValueError as val_err:
+                        await websocket.send_json({"has_hands": False, "error": str(val_err)})
+                        continue
                     except Exception:
                         continue
 
@@ -360,7 +469,16 @@ async def websocket_live_stream(websocket: WebSocket):
                 continue
 
             # Run in worker thread so event loop remains unblocked
-            res_payload = await asyncio.to_thread(process_frame, img)
+            res_payload = await asyncio.to_thread(
+                _infer_frame_sign,
+                img,
+                temporal_tracker,
+                session_classifier,
+                session_language,
+                session_mode,
+                True,
+                session_smoother,
+            )
             await websocket.send_json(res_payload)
 
     except WebSocketDisconnect:
@@ -377,9 +495,10 @@ def _async_process_video_job(job_id: str, file_path: str):
     """Background worker for video translation job."""
     try:
         def on_progress(pct: float, msg: str):
-            if job_id in video_jobs:
-                video_jobs[job_id]["progress"] = round(pct, 1)
-                video_jobs[job_id]["status_message"] = msg
+            with video_jobs_lock:
+                if job_id in video_jobs:
+                    video_jobs[job_id]["progress"] = round(pct, 1)
+                    video_jobs[job_id]["status_message"] = msg
 
         result = video_processor.process_video(
             file_path,
@@ -401,25 +520,27 @@ def _async_process_video_job(job_id: str, file_path: str):
             for s in result.segments
         ]
 
-        video_jobs[job_id]["status"] = "completed"
-        video_jobs[job_id]["progress"] = 100.0
-        video_jobs[job_id]["status_message"] = "Processing complete!"
-        video_jobs[job_id]["result"] = {
-            "video_id": result.video_id,
-            "duration_seconds": result.duration_seconds,
-            "total_frames": result.total_frames,
-            "fps": result.fps,
-            "segments": segments_data,
-            "full_transcript": result.full_transcript,
-            "srt_content": result.srt_content,
-            "vtt_content": result.vtt_content,
-        }
+        with video_jobs_lock:
+            video_jobs[job_id]["status"] = "completed"
+            video_jobs[job_id]["progress"] = 100.0
+            video_jobs[job_id]["status_message"] = "Processing complete!"
+            video_jobs[job_id]["result"] = {
+                "video_id": result.video_id,
+                "duration_seconds": result.duration_seconds,
+                "total_frames": result.total_frames,
+                "fps": result.fps,
+                "segments": segments_data,
+                "full_transcript": result.full_transcript,
+                "srt_content": result.srt_content,
+                "vtt_content": result.vtt_content,
+            }
 
     except Exception as e:
-        if job_id in video_jobs:
-            video_jobs[job_id]["status"] = "failed"
-            video_jobs[job_id]["error"] = str(e)
-            video_jobs[job_id]["status_message"] = f"Error: {str(e)}"
+        with video_jobs_lock:
+            if job_id in video_jobs:
+                video_jobs[job_id]["status"] = "failed"
+                video_jobs[job_id]["error"] = str(e)
+                video_jobs[job_id]["status_message"] = f"Error: {str(e)}"
 
 
 @app.post("/api/upload-video")
@@ -438,17 +559,18 @@ async def upload_video(file: UploadFile = File(...)):
     with open(saved_path, "wb") as f:
         f.write(contents)
 
-    # Register job
-    video_jobs[job_id] = {
-        "job_id": job_id,
-        "original_filename": filename,
-        "saved_path": saved_path,
-        "status": "processing",
-        "progress": 0.0,
-        "status_message": "Queued for processing...",
-        "created_at": time.time(),
-        "result": None,
-    }
+    # Register job thread-safely
+    with video_jobs_lock:
+        video_jobs[job_id] = {
+            "job_id": job_id,
+            "original_filename": filename,
+            "saved_path": saved_path,
+            "status": "processing",
+            "progress": 0.0,
+            "status_message": "Queued for processing...",
+            "created_at": time.time(),
+            "result": None,
+        }
 
     # Start background processing thread
     t = threading.Thread(target=_async_process_video_job, args=(job_id, saved_path), daemon=True)
@@ -464,39 +586,40 @@ async def upload_video(file: UploadFile = File(...)):
 
 @app.get("/api/video-status/{job_id}")
 async def get_video_status(job_id: str):
-    if job_id not in video_jobs:
-        raise HTTPException(status_code=404, detail="Job not found")
-
-    job = video_jobs[job_id]
-    return {
-        "job_id": job_id,
-        "status": job["status"],
-        "progress": job["progress"],
-        "status_message": job["status_message"],
-        "error": job.get("error"),
-    }
+    with video_jobs_lock:
+        job = video_jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Job not found")
+        return {
+            "job_id": job_id,
+            "status": job["status"],
+            "progress": job["progress"],
+            "status_message": job["status_message"],
+            "error": job.get("error"),
+        }
 
 
 @app.get("/api/video-result/{job_id}")
 async def get_video_result(job_id: str):
-    if job_id not in video_jobs:
-        raise HTTPException(status_code=404, detail="Job not found")
-
-    job = video_jobs[job_id]
-    if job["status"] == "processing":
-        return {"job_id": job_id, "status": "processing", "progress": job["progress"]}
-    if job["status"] == "failed":
-        raise HTTPException(status_code=500, detail=job.get("error", "Processing failed"))
-
-    return job["result"]
+    with video_jobs_lock:
+        job = video_jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Job not found")
+        if job["status"] == "processing":
+            return {"job_id": job_id, "status": "processing", "progress": job["progress"]}
+        if job["status"] == "failed":
+            raise HTTPException(status_code=500, detail=job.get("error", "Processing failed"))
+        return job["result"]
 
 
 @app.get("/api/video-file/{job_id}")
 async def stream_video_file(job_id: str):
-    if job_id not in video_jobs:
-        raise HTTPException(status_code=404, detail="Job not found")
+    with video_jobs_lock:
+        job = video_jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Job not found")
+        file_path = job["saved_path"]
 
-    file_path = video_jobs[job_id]["saved_path"]
     if not os.path.exists(file_path):
         raise HTTPException(status_code=404, detail="Video file not found on disk")
 
@@ -507,10 +630,11 @@ async def stream_video_file(job_id: str):
 
 @app.get("/api/export-subtitles/{job_id}")
 async def export_subtitles(job_id: str, format: str = Query("srt", pattern="^(srt|vtt|json|txt)$")):
-    if job_id not in video_jobs or video_jobs[job_id]["status"] != "completed":
-        raise HTTPException(status_code=404, detail="Completed video job not found")
-
-    res = video_jobs[job_id]["result"]
+    with video_jobs_lock:
+        job = video_jobs.get(job_id)
+        if job is None or job["status"] != "completed":
+            raise HTTPException(status_code=404, detail="Completed video job not found")
+        res = job["result"]
 
     if format == "srt":
         return PlainTextResponse(
@@ -556,10 +680,24 @@ async def save_custom_gesture(payload: CustomGestureRequest):
     if not payload.landmarks_batch:
         raise HTTPException(status_code=400, detail="No landmark frames provided")
 
-    # Format landmark batch
+    # Format and strictly validate 21 finite (x, y, z) landmarks per frame
     formatted_batch: List[List[Tuple[float, float, float]]] = []
-    for raw_lms in payload.landmarks_batch:
-        formatted = [(float(pt[0]), float(pt[1]), float(pt[2]) if len(pt) > 2 else 0.0) for pt in raw_lms]
+    for frame_idx, raw_lms in enumerate(payload.landmarks_batch):
+        if len(raw_lms) != 21:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Frame {frame_idx} must contain exactly 21 hand landmarks, got {len(raw_lms)}.",
+            )
+        formatted: List[Tuple[float, float, float]] = []
+        for pt in raw_lms:
+            if len(pt) < 2:
+                raise HTTPException(status_code=400, detail=f"Frame {frame_idx} contains malformed landmark point.")
+            x = float(pt[0])
+            y = float(pt[1])
+            z = float(pt[2]) if len(pt) > 2 else 0.0
+            if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(z)):
+                raise HTTPException(status_code=400, detail=f"Frame {frame_idx} contains non-finite landmark coordinates.")
+            formatted.append((x, y, z))
         formatted_batch.append(formatted)
 
     total_samples = gesture_trainer.add_batch_samples(name, formatted_batch)

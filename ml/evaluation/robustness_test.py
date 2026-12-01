@@ -12,7 +12,7 @@ import sys
 import json
 import time
 import argparse
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Sequence
 import numpy as np
 import torch
 import torch.nn as nn
@@ -31,12 +31,14 @@ from ml.evaluation.evaluate_static import compute_classification_metrics
 def evaluate_noise_robustness(
     model: nn.Module,
     test_dataset: StaticSignDataset,
-    sigmas: List[float] = [0.0, 0.01, 0.02, 0.05, 0.10],
+    sigmas: Optional[Sequence[float]] = None,
     device: torch.device = torch.device("cpu"),
 ) -> Dict[str, Any]:
     """
     Evaluates model resilience under escalating Gaussian feature perturbations.
     """
+    if sigmas is None:
+        sigmas = (0.0, 0.01, 0.02, 0.05, 0.10)
     model.eval()
     model.to(device)
 

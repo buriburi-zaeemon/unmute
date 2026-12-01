@@ -22,7 +22,6 @@ SYNONYM_MAP: Dict[str, str] = {
     "LOVE YOU": "I LOVE YOU",
     "THUMB UP": "THUMBS UP",
     "THUMB DOWN": "THUMBS DOWN",
-    "LIKE": "THUMBS UP",
     "DISLIKE": "THUMBS DOWN",
 }
 

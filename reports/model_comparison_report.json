@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-09-27 00:18:57",
+  "timestamp": "2026-11-12 11:03:43",
   "asl_noise_robustness": {
     "sigma_0.00": {
       "sigma": 0.0,
@@ -79,7 +79,7 @@
     "pytorch_asl_mlp": {
       "model_type": "StaticASL_MLP (PyTorch)",
       "parameter_count": 133417,
-      "latency_ms_per_sample": 0.006,
+      "latency_ms_per_sample": 0.003,
       "accuracy": 0.016233766233766232,
       "macro_f1": 0.01117083453711564,
       "weighted_f1": 0.011304934763102984
@@ -87,7 +87,7 @@
     "legacy_random_forest": {
       "model_type": "RandomForestClassifier (Scikit-Learn Baseline)",
       "file_size_mb": 18.27,
-      "latency_ms_per_sample": 0.057,
+      "latency_ms_per_sample": 0.037,
       "accuracy": 0.01948051948051948,
       "macro_f1": 0.001009251471825063,
       "weighted_f1": 0.0009404388714733543

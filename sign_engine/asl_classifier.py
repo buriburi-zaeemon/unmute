@@ -71,41 +71,53 @@ class ASLClassifier:
         d_tip_wrist = float(np.linalg.norm(pts[tip_i] - pts[0]))
         d_pip_wrist = float(np.linalg.norm(pts[pip_i] - pts[0]))
 
-        # 4. Projection along longitudinal hand orientation vector
+        # 4. Projection along longitudinal hand orientation vector (normalized by bone_chain for scale invariance)
         proj_tip = float(np.dot(pts[tip_i] - pts[mcp_i], v_hand_unit))
+        proj_ratio = proj_tip / bone_chain
 
-        # 5. Inverted Y check in camera plane (Tip higher than PIP joint with generous margin)
-        y_upright = pts[tip_i][1] < pts[pip_i][1] + 0.05
+        # 5. Generous upright check (Tip higher than MCP joint in image plane, or strong extension in local frame)
+        # Note: in camera coords, negative Y is UP. Scale threshold by bone_chain so small/distant hands match identically.
+        y_upright = (pts[tip_i][1] < pts[mcp_i][1] + 0.45 * bone_chain) or (ext_score > 0.60)
 
         # 6. Directional alignment between proximal phalanx (MCP->PIP) and distal phalanx (DIP->Tip)
-        # Straight fingers have distal phalanx pointing along proximal phalanx (> 0.40); curved fingers (like 'C') bend inward (< 0.20)
         v_prox = pts[pip_i][:2] - pts[mcp_i][:2]
         v_dist = pts[tip_i][:2] - pts[dip_i][:2]
         norm_prox = float(np.linalg.norm(v_prox))
         norm_dist = float(np.linalg.norm(v_dist))
         phalanx_align = float(np.dot(v_prox, v_dist) / (norm_prox * norm_dist)) if (norm_prox > 1e-5 and norm_dist > 1e-5) else 0.0
 
-        # Straightness condition: chord ratio > 0.60 (curled in fist is < 0.40), straight PIP joint, and aligned distal phalanx
-        is_straight = (straight_ratio > 0.60) and (pip_angle > 110.0 or (straight_ratio > 0.72 and ext_score > 0.58)) and (phalanx_align > 0.30)
+        # Straightness condition: chord ratio > 0.60, straight PIP joint, and aligned distal phalanx
+        is_straight = (straight_ratio > 0.60) and (pip_angle > 105.0 or (straight_ratio > 0.70 and ext_score > 0.52)) and (phalanx_align > 0.25)
 
         # Orientation condition: pointing outward along hand axis and upright in image plane
-        is_upright = (d_tip_wrist > d_pip_wrist * 0.95) and (proj_tip > -0.06) and y_upright
+        is_upright = (d_tip_wrist > d_pip_wrist * 0.92) and (proj_ratio > -0.35 or ext_score > 0.60) and y_upright
 
         return bool(is_straight and is_upright)
 
-    def classify_landmarks(self, landmarks: List[Tuple[float, float, float]], handedness: str = "Right") -> Tuple[str, float, List[TopPrediction]]:
+    def classify_landmarks(
+        self,
+        landmarks: List[Tuple[float, float, float]],
+        handedness: str = "Right",
+        precomputed_features: Optional[HandFeatures] = None,
+    ) -> Tuple[str, float, List[TopPrediction]]:
         """
         Anatomical sign classifier evaluating physical finger extensions,
         joint angles, orientation vectors, and fingertip distances across all 26 ASL alphabet
         letters (A-Z) and static phrases.
         """
-        pts = np.array(landmarks, dtype=np.float32)  # 21 points
+        pts = np.asarray(landmarks, dtype=np.float32)  # 21 points
+        if pts.ndim != 2 or pts.shape[0] != 21 or pts.shape[1] < 3:
+            raise ValueError(f"Expected 21 (x, y, z) landmarks, got shape {pts.shape}.")
         palm_size = float(np.linalg.norm(pts[9] - pts[0]))
-        if palm_size < 1e-4:
-            palm_size = 1.0
+        if palm_size < 1e-5 or not np.all(np.isfinite(pts)):
+            return "UNKNOWN", 0.0, []
 
-        # Extract scale and rotation invariant geometric features
-        feats = self.feature_engineer.extract_features(landmarks)
+        # Reuse precomputed invariant features when available to avoid duplicate per-frame work
+        feats = (
+            precomputed_features
+            if precomputed_features is not None
+            else self.feature_engineer.extract_features(landmarks)
+        )
         ext = feats.finger_extensions  # [thumb, index, middle, ring, pinky] [0..1]
         angles = feats.joint_angles   # 15 angles
 
@@ -212,12 +224,6 @@ class ASLClassifier:
             candidates.append(("OKAY", 0.96))
             candidates.append(("9", 0.92))
 
-        # === 3B.2. INDEX + PINKY EXCEPTION: 'I LOVE YOU' ===
-        # Index and Pinky extended UP, while Middle and Ring fingers are curled (ext[2] < 0.62 and ext[3] < 0.62)
-        elif (index_up or ext[1] > 0.50) and (pinky_up or ext[4] > 0.50) and ext[2] < 0.62 and ext[3] < 0.62:
-            candidates.append(("I LOVE YOU", 0.97))
-            candidates.append(("Y", 0.82))
-
         # === 3C. CATEGORICAL BRANCHING BY EXTENDED FINGER COUNT (up_count) ===
         # --- FOUR FINGERS UP (Index, Middle, Ring, Pinky) ---
         elif up_count == 4:
@@ -251,12 +257,11 @@ class ASLClassifier:
             elif thumb_extended and index_up and middle_up and not ring_up and not pinky_up:
                 candidates.append(("3", 0.96))
                 candidates.append(("W", 0.86))
-            elif thumb_extended and index_up and pinky_up and not middle_up and not ring_up:
+            elif (thumb_extended or ext[0] > 0.50) and index_up and pinky_up and not middle_up and not ring_up and ext[2] < 0.45 and ext[3] < 0.45:
+                # 'I LOVE YOU': Thumb, Index, and Pinky extended, Middle and Ring curled
                 candidates.append(("I LOVE YOU", 0.97))
-                candidates.append(("Y", 0.82))
-            elif index_up and pinky_up and not middle_up and not ring_up:
-                candidates.append(("I LOVE YOU", 0.97))
-                candidates.append(("Y", 0.82))
+                candidates.append(("Y", 0.80))
+                candidates.append(("L", 0.75))
             else:
                 candidates.append(("W", 0.88))
                 candidates.append(("3", 0.82))
@@ -265,7 +270,7 @@ class ASLClassifier:
         elif up_count == 2:
             if index_up and middle_up and not ring_up and not pinky_up:
                 # Crossed fingers test for 'R' (Index tip and Middle tip crossed)
-                is_crossed = (d_t8_t12 < 0.50) and ((pts[8][0] > pts[12][0] + 0.015) if handedness == "Right" else (pts[8][0] < pts[12][0] - 0.015))
+                is_crossed = (d_t8_t12 < 0.55) and ((pts[8][0] > pts[12][0] + 0.015) if handedness == "Right" else (pts[8][0] < pts[12][0] - 0.015))
                 if is_crossed:
                     candidates.append(("R", 0.96))
                     candidates.append(("U", 0.85))
@@ -285,21 +290,21 @@ class ASLClassifier:
                         # 'U' (Index and Middle pressed tightly together)
                         candidates.append(("U", 0.96))
                         candidates.append(("V", 0.88))
-                        candidates.append(("PEACE", 0.86))
                         candidates.append(("2", 0.85))
+                        candidates.append(("PEACE", 0.82))
                     else:
-                        # 'PEACE' / 'V' / '2' (Index and Middle spread apart in 'V')
-                        candidates.append(("PEACE", 0.96))
+                        # 'V' (Index and Middle spread apart in 'V') - V is canonical alphabet letter
                         candidates.append(("V", 0.96))
+                        candidates.append(("PEACE", 0.94))
                         candidates.append(("2", 0.92))
                         candidates.append(("U", 0.80))
-            elif pinky_up and not index_up and not middle_up and not ring_up:
+            elif thumb_extended and pinky_up and not index_up and not middle_up and not ring_up:
                 candidates.append(("Y", 0.96))
-                candidates.append(("I LOVE YOU", 0.82))
-            elif index_up and pinky_up and not middle_up and not ring_up:
+                candidates.append(("I", 0.80))
+            elif (thumb_extended or ext[0] > 0.50) and index_up and pinky_up and not middle_up and not ring_up and ext[2] < 0.45 and ext[3] < 0.45:
                 candidates.append(("I LOVE YOU", 0.97))
-                candidates.append(("Y", 0.82))
-            elif index_up and not middle_up and not ring_up and not pinky_up:
+                candidates.append(("Y", 0.80))
+            elif thumb_extended and index_up and not middle_up and not ring_up and not pinky_up:
                 candidates.append(("L", 0.96))
                 candidates.append(("D", 0.80))
             else:
@@ -312,9 +317,15 @@ class ASLClassifier:
                 if (thumb_extended and d_t4_t8 > 0.40) or (is_thumb_lateral and d_t4_t8 > 0.35):
                     candidates.append(("L", 0.96))
                     candidates.append(("D", 0.80))
-                else:
+                elif d_t4_t12 < 0.30:
+                    # 'D' (Middle, ring, and pinky touch thumb tip forming circular loop)
                     candidates.append(("D", 0.96))
-                    candidates.append(("1", 0.95))
+                    candidates.append(("1", 0.85))
+                    candidates.append(("L", 0.75))
+                else:
+                    # '1' (Tight fist with index pointing up)
+                    candidates.append(("1", 0.96))
+                    candidates.append(("D", 0.85))
                     candidates.append(("L", 0.75))
             elif pinky_up and not index_up and not middle_up and not ring_up:
                 candidates.append(("I", 0.96))
@@ -403,20 +414,25 @@ class ASLClassifier:
         hand_data: SingleHandData,
         dynamic_sign: Optional[str] = None,
         dynamic_likelihoods: Optional[Dict[str, float]] = None,
+        precomputed_features: Optional[HandFeatures] = None,
     ) -> RecognitionResult:
         """Classifies hand sign and updates stability buffer with dynamic motion integration."""
-        top_sign, top_conf, top_list = self.classify_landmarks(hand_data.landmarks, hand_data.handedness)
+        top_sign, top_conf, top_list = self.classify_landmarks(
+            hand_data.landmarks,
+            hand_data.handedness,
+            precomputed_features=precomputed_features,
+        )
 
-        # Merge continuous dynamic likelihoods if available
+        # Merge continuous dynamic likelihoods if available with priority gating
         if dynamic_likelihoods:
             for dyn_label, dyn_score in dynamic_likelihoods.items():
-                if dyn_score > 0.50:
-                    # Boost or insert dynamic candidate
+                if dyn_score >= 0.85 and dyn_score > top_conf:
                     top_list = [p for p in top_list if p.label != dyn_label]
                     top_list.insert(0, TopPrediction(dyn_label, round(dyn_score, 2)))
-                    if dyn_score > top_conf:
-                        top_sign = dyn_label
-                        top_conf = dyn_score
+                    top_sign = dyn_label
+                    top_conf = dyn_score
+                elif dyn_score >= 0.50 and not any(p.label == dyn_label for p in top_list):
+                    top_list.append(TopPrediction(dyn_label, round(dyn_score, 2)))
 
         # If a full dynamic gesture trigger occurred (e.g. THANK YOU, HELLO, YES, NO)
         if dynamic_sign:
