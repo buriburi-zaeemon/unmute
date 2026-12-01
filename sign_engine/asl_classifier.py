@@ -94,19 +94,30 @@ class ASLClassifier:
 
         return bool(is_straight and is_upright)
 
-    def classify_landmarks(self, landmarks: List[Tuple[float, float, float]], handedness: str = "Right") -> Tuple[str, float, List[TopPrediction]]:
+    def classify_landmarks(
+        self,
+        landmarks: List[Tuple[float, float, float]],
+        handedness: str = "Right",
+        precomputed_features: Optional[HandFeatures] = None,
+    ) -> Tuple[str, float, List[TopPrediction]]:
         """
         Anatomical sign classifier evaluating physical finger extensions,
         joint angles, orientation vectors, and fingertip distances across all 26 ASL alphabet
         letters (A-Z) and static phrases.
         """
-        pts = np.array(landmarks, dtype=np.float32)  # 21 points
+        pts = np.asarray(landmarks, dtype=np.float32)  # 21 points
+        if pts.ndim != 2 or pts.shape[0] != 21 or pts.shape[1] < 3:
+            raise ValueError(f"Expected 21 (x, y, z) landmarks, got shape {pts.shape}.")
         palm_size = float(np.linalg.norm(pts[9] - pts[0]))
-        if palm_size < 1e-4:
-            palm_size = 1.0
+        if palm_size < 1e-5 or not np.all(np.isfinite(pts)):
+            return "UNKNOWN", 0.0, []
 
-        # Extract scale and rotation invariant geometric features
-        feats = self.feature_engineer.extract_features(landmarks)
+        # Reuse precomputed invariant features when available to avoid duplicate per-frame work
+        feats = (
+            precomputed_features
+            if precomputed_features is not None
+            else self.feature_engineer.extract_features(landmarks)
+        )
         ext = feats.finger_extensions  # [thumb, index, middle, ring, pinky] [0..1]
         angles = feats.joint_angles   # 15 angles
 
@@ -403,9 +414,14 @@ class ASLClassifier:
         hand_data: SingleHandData,
         dynamic_sign: Optional[str] = None,
         dynamic_likelihoods: Optional[Dict[str, float]] = None,
+        precomputed_features: Optional[HandFeatures] = None,
     ) -> RecognitionResult:
         """Classifies hand sign and updates stability buffer with dynamic motion integration."""
-        top_sign, top_conf, top_list = self.classify_landmarks(hand_data.landmarks, hand_data.handedness)
+        top_sign, top_conf, top_list = self.classify_landmarks(
+            hand_data.landmarks,
+            hand_data.handedness,
+            precomputed_features=precomputed_features,
+        )
 
         # Merge continuous dynamic likelihoods if available with priority gating
         if dynamic_likelihoods:

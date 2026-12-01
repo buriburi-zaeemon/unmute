@@ -45,10 +45,11 @@ class SubtitleSegment:
 
     @staticmethod
     def _format_timestamp(seconds: float, separator: str = ",") -> str:
-        hrs = int(seconds // 3600)
-        mins = int((seconds % 3600) // 60)
-        secs = int(seconds % 60)
-        millis = int((seconds - int(seconds)) * 1000)
+        total_ms = int(round(max(0.0, float(seconds)) * 1000.0))
+        hrs = total_ms // 3_600_000
+        mins = (total_ms % 3_600_000) // 60_000
+        secs = (total_ms % 60_000) // 1000
+        millis = total_ms % 1000
         return f"{hrs:02d}:{mins:02d}:{secs:02d}{separator}{millis:03d}"
 
 
@@ -153,7 +154,11 @@ class VideoProcessor:
                             pred_sign, conf = custom_pred
                             s_type = "custom"
                         else:
-                            rec_result = self.classifier.classify_hand(primary_hand, dynamic_sign=dyn_sign)
+                            rec_result = self.classifier.classify_hand(
+                                primary_hand,
+                                dynamic_sign=dyn_sign,
+                                precomputed_features=feats,
+                            )
                             pred_sign = rec_result.predicted_sign
                             conf = rec_result.confidence
                             s_type = rec_result.sign_type

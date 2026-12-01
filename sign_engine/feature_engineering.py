@@ -59,7 +59,13 @@ class FeatureEngineer:
         """
         Transforms raw 21 landmarks into rotation- and scale-invariant geometric features.
         """
-        pts = np.array(landmarks_raw, dtype=np.float32)  # (21, 3)
+        pts = np.asarray(landmarks_raw, dtype=np.float32)
+        if pts.ndim != 2 or pts.shape[0] != 21 or pts.shape[1] < 3:
+            raise ValueError(f"Expected 21 (x, y, z) landmarks, got shape {pts.shape}.")
+        if pts.shape[1] > 3:
+            pts = pts[:, :3]
+        if not np.all(np.isfinite(pts)):
+            raise ValueError("Hand landmarks contain NaN or Inf values.")
 
         # 1. Translation: Wrist is origin (0, 0, 0)
         wrist = pts[0]
