@@ -1362,7 +1362,12 @@ class ThreeHandVisualizer {
   }
 
   startLoop() {
+    if (this.reqId) return;
     const animate = (now) => {
+      if (this.isPaused) {
+        this.reqId = null;
+        return;
+      }
       this.reqId = requestAnimationFrame(animate);
 
       if (this.isTransitioningCam && this.targetCamPos) {
@@ -1394,7 +1399,24 @@ class ThreeHandVisualizer {
       this.render();
     };
 
+    this.isPaused = false;
     this.reqId = requestAnimationFrame(animate);
+  }
+
+  pause() {
+    this.isPaused = true;
+    if (this.reqId) {
+      cancelAnimationFrame(this.reqId);
+      this.reqId = null;
+    }
+  }
+
+  resume() {
+    if (this.isPaused || !this.reqId) {
+      this.isPaused = false;
+      this.startLoop();
+      this.render();
+    }
   }
 
   render() {
@@ -1404,7 +1426,7 @@ class ThreeHandVisualizer {
   }
 
   dispose() {
-    if (this.reqId) cancelAnimationFrame(this.reqId);
+    this.pause();
     if (this.controls) this.controls.dispose();
     if (this.renderer) this.renderer.dispose();
   }
@@ -1600,8 +1622,18 @@ class UnmuteApp {
     this.isPracticeSuccess = false;
     this.practiceCtx = null;
 
-    // Sentence Composer State
+    // Sentence Composer & NLP Speech Alignment State
+    this.languageMode = "ASL";
+    this.liveSessionId = "live_camera_session";
     this.composedSentence = "";
+    this.committedTokens = [];
+    this.processedSentence = "";
+    this.rawVideoTranscript = "";
+    this.lastSpokenSentence = "";
+    this.lastSpokenLanguage = "ASL";
+    this.speechHistory = [];
+    this.selectedVoiceURIs = {};
+    this._sequenceReqCounter = 0;
     this.lastCommittedSign = "";
     this.lastCommittedTime = 0;
     this.activeConfidenceThreshold = 0.50; // default 50% for effortless recognition
@@ -1644,13 +1676,23 @@ class UnmuteApp {
     this.badgeConfFill = document.getElementById("badge-conf-fill");
     this.badgeType = document.getElementById("badge-type");
     this.floatingBadge = document.getElementById("floating-sign-badge");
+    this.liveSubtitleOverlay = document.getElementById("live-subtitle-overlay");
+    this.liveSubtitleText = document.getElementById("live-subtitle-text");
+    this.processedSentenceRow = document.getElementById("processed-sentence-row");
+    this.processedSentenceText = document.getElementById("processed-sentence-text");
     this.composedTextEl = document.getElementById("composed-text");
+    this.tokenStreamChips = document.getElementById("token-stream-chips");
     this.activeLetterBadge = document.getElementById("active-letter-badge");
     this.activeLetterConf = document.getElementById("active-letter-conf");
     this.confidenceList = document.getElementById("confidence-list");
 
-    // Actions
+    // Actions & Dual-Language Speech Controls
+    this.btnLangAsl = document.getElementById("btn-lang-asl");
+    this.btnLangIsl = document.getElementById("btn-lang-isl");
+    this.voiceLocaleBadge = document.getElementById("voice-locale-badge");
+    this.voiceSelect = document.getElementById("voice-select");
     this.btnTts = document.getElementById("btn-tts");
+    this.btnReplay = document.getElementById("btn-replay");
     this.btnCopy = document.getElementById("btn-copy");
     this.btnClear = document.getElementById("btn-clear");
     this.btnAddSpace = document.getElementById("btn-add-space");
@@ -1670,8 +1712,10 @@ class UnmuteApp {
     this.overlaySubText = document.getElementById("overlay-sub-text");
     this.videoPlayerActions = document.getElementById("video-player-actions");
     this.btnUploadAnother = document.getElementById("btn-upload-another");
+    this.btnReplayVideo = document.getElementById("btn-replay-video");
     this.btnSpeakVideoTranscript = document.getElementById("btn-speak-video-transcript");
     this.videoFullTranscript = document.getElementById("video-full-transcript");
+    this.videoRawGlosses = document.getElementById("video-raw-glosses");
     this.segmentsList = document.getElementById("segments-list");
     this.btnExportSrt = document.getElementById("btn-export-srt");
     this.btnExportVtt = document.getElementById("btn-export-vtt");
@@ -1785,6 +1829,8 @@ class UnmuteApp {
         scale: 0.92
       });
     }
+    if (this.modalVisualizer3D) this.modalVisualizer3D.pause();
+    if (this.practiceVisualizer3D) this.practiceVisualizer3D.pause();
     this.cameraRefYaw = 0.45;
     this.cameraRefPitch = 0.25;
     this.isCameraRefDragging = false;
@@ -1835,7 +1881,35 @@ class UnmuteApp {
       this.sensitivityVal.textContent = `${e.target.value}%`;
     });
 
+    if (this.btnLangAsl) {
+      this.btnLangAsl.addEventListener("click", () => this.setLanguageMode("ASL"));
+    }
+    if (this.btnLangIsl) {
+      this.btnLangIsl.addEventListener("click", () => this.setLanguageMode("ISL"));
+    }
+    if (this.voiceSelect) {
+      this.voiceSelect.addEventListener("change", (e) => {
+        const locale = this.getSpeechLocale(this.languageMode);
+        if (!this.selectedVoiceURIs || typeof this.selectedVoiceURIs !== "object") {
+          this.selectedVoiceURIs = {};
+        }
+        this.selectedVoiceURIs[locale] = e.target.value || "";
+        this.populateVoiceOptions();
+      });
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window && window.speechSynthesis) {
+      if (typeof window.speechSynthesis.addEventListener === "function") {
+        window.speechSynthesis.addEventListener("voiceschanged", () => this.populateVoiceOptions());
+      } else {
+        window.speechSynthesis.onvoiceschanged = () => this.populateVoiceOptions();
+      }
+      this.populateVoiceOptions();
+    }
+
     this.btnTts.addEventListener("click", () => this.speakComposedText());
+    if (this.btnReplay) {
+      this.btnReplay.addEventListener("click", () => this.replaySpeech());
+    }
     this.btnCopy.addEventListener("click", () => this.copyComposedText());
     this.btnClear.addEventListener("click", () => this.clearComposedText());
     this.btnAddSpace.addEventListener("click", () => this.appendChar(" "));
@@ -1867,9 +1941,10 @@ class UnmuteApp {
     });
 
     this.btnUploadAnother.addEventListener("click", () => this.resetVideoMode());
-    this.btnSpeakVideoTranscript.addEventListener("click", () => {
-      this.speakText(this.videoFullTranscript.textContent);
-    });
+    if (this.btnReplayVideo) {
+      this.btnReplayVideo.addEventListener("click", () => this.replayVideoTranscript());
+    }
+    this.btnSpeakVideoTranscript.addEventListener("click", () => this.speakVideoTranscript());
 
     this.btnExportSrt.addEventListener("click", () => this.downloadSubtitle("srt"));
     this.btnExportVtt.addEventListener("click", () => this.downloadSubtitle("vtt"));
@@ -1938,6 +2013,15 @@ class UnmuteApp {
     this.activeTab = tabId;
     this.tabButtons.forEach(b => b.classList.toggle("active", b.dataset.tab === tabId));
     this.tabContents.forEach(c => c.classList.toggle("active", c.id === tabId));
+
+    if (this.cameraRefVisualizer3D) {
+      if (tabId === "camera-tab") this.cameraRefVisualizer3D.resume();
+      else this.cameraRefVisualizer3D.pause();
+    }
+    if (this.practiceVisualizer3D) {
+      if (tabId === "practice-tab") this.practiceVisualizer3D.resume();
+      else this.practiceVisualizer3D.pause();
+    }
 
     if (tabId === "camera-tab") {
       this.bindStreamToElement(this.video, this.canvas);
@@ -2035,6 +2119,9 @@ class UnmuteApp {
           statusEl.querySelector(".status-label").textContent = "AI Live (WebSocket)";
         }
         this.isFrameInFlight = false;
+        try {
+          this.ws.send(JSON.stringify({ type: "config", language: this.languageMode || "ASL" }));
+        } catch (e) {}
       };
 
       this.ws.onmessage = (event) => {
@@ -2044,6 +2131,9 @@ class UnmuteApp {
 
         try {
           const data = JSON.parse(event.data);
+          if (data.type === "sequence_cleared" || data.type === "config_ack") {
+            return;
+          }
           this.handlePredictionResult(data);
         } catch (e) {
           console.error("Error parsing WS message:", e);
@@ -2109,7 +2199,8 @@ class UnmuteApp {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 image_base64: base64Data,
-                session_id: "live_camera_session"
+                session_id: this.liveSessionId || "live_camera_session",
+                language: this.languageMode || "ASL"
               }),
             });
 
@@ -2200,7 +2291,7 @@ class UnmuteApp {
           const isTargetStrongPhrase = (signType === "phrase" && conf >= 0.85);
 
           if (isPrevSingleLetter && isTargetStrongPhrase) {
-            this.replaceLastCommittedWord(sign);
+            this.replaceLastCommittedWord(sign, conf, signType);
             this.lastCommittedSignName = sign;
             this.lastCommittedConf = conf;
             this.lastCommittedTime = now;
@@ -2214,7 +2305,7 @@ class UnmuteApp {
         this.lastCommittedSignName = sign;
         this.lastCommittedConf = conf;
         this.lastCommittedTime = now;
-        this.accumulateSign(sign, signType);
+        this.accumulateSign(sign, signType, conf);
       }
     }
   }
@@ -2285,13 +2376,161 @@ class UnmuteApp {
   }
 
   // ================= SENTENCE COMPOSITION & ACCUMULATOR =================
-  accumulateSign(sign, signType) {
+  _normalizeTokenSignType(signType) {
+    const raw = (signType || "letter").toString().trim().toLowerCase();
+    const map = {
+      alphabet: "letter",
+      static_phrase: "phrase",
+      custom: "phrase",
+      unknown: "control",
+    };
+    return map[raw] || raw;
+  }
+
+  _parseTokensFromText(text) {
+    const clean = (text || "").replace(/[.?!]+/g, " ").trim();
+    if (!clean) return [];
+    return clean.split(/\s+/).filter(Boolean).map(tok => ({
+      text: tok.toUpperCase(),
+      confidence: 1.0,
+      language: this.languageMode || "ASL",
+      sign_type: tok.length === 1 ? "letter" : "phrase",
+    }));
+  }
+
+  _getActiveSequenceTokens() {
+    if (this.committedTokens && this.committedTokens.length > 0) {
+      return this.committedTokens;
+    }
+    return this._parseTokensFromText(this.composedSentence);
+  }
+
+  async resolveProcessedSentence(tokensInput, language = this.languageMode) {
+    const lang = (language || "ASL").toString().trim().toUpperCase();
+    if (!tokensInput || tokensInput.length === 0) {
+      return "";
+    }
+    try {
+      const res = await fetch("/api/process-sequence", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tokens: tokensInput, language: lang }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (typeof data.sentence === "string" && data.sentence.trim()) {
+          return data.sentence.trim();
+        }
+      }
+    } catch (err) {
+      console.warn("Sequence NLP endpoint unavailable, falling back to raw text:", err);
+    }
+    const rawFallback = tokensInput
+      .map(t => (typeof t === "string" ? t : (t.text || "")))
+      .filter(Boolean)
+      .join(" ")
+      .trim();
+    return rawFallback;
+  }
+
+  getSignTypeBadgeColor(signType) {
+    const t = this._normalizeTokenSignType(signType);
+    const palette = {
+      dynamic: "#ff9f1c",
+      letter: "#00f0ff",
+      phrase: "#20bf6b",
+      number: "#9b5de5",
+      control: "#f72585",
+      action: "#f72585",
+    };
+    return palette[t] || "#00f0ff";
+  }
+
+  renderProcessedSentenceUI() {
+    const processed = (this.processedSentence || "").trim();
+    const tokens = this._getActiveSequenceTokens();
+    const lastTok = tokens.length > 0 ? tokens[tokens.length - 1] : null;
+    const accentColor = lastTok ? this.getSignTypeBadgeColor(lastTok.sign_type) : "#00f0ff";
+
+    // 1. Live Translation panel processed sentence row
+    if (this.processedSentenceRow && this.processedSentenceText) {
+      if (processed) {
+        this.processedSentenceText.textContent = processed;
+        this.processedSentenceRow.style.display = "flex";
+      } else {
+        this.processedSentenceText.textContent = "";
+        this.processedSentenceRow.style.display = "none";
+      }
+    }
+
+    // 2. Clickable 5-finger color-badged token chips (clicking opens 3D Sign Inspector Modal)
+    if (this.tokenStreamChips) {
+      this.tokenStreamChips.innerHTML = "";
+      tokens.forEach(tok => {
+        const label = typeof tok === "string" ? tok : tok.text;
+        const sType = typeof tok === "string" ? "letter" : tok.sign_type;
+        const color = this.getSignTypeBadgeColor(sType);
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "token-chip";
+        chip.textContent = label;
+        chip.title = `Inspect 3D guide for '${label}'`;
+        chip.style.borderColor = color;
+        chip.style.color = color;
+        chip.addEventListener("click", () => this.openInspectorModal(label));
+        this.tokenStreamChips.appendChild(chip);
+      });
+    }
+
+    // 3. Webcam HUD live subtitle overlay
+    if (this.liveSubtitleOverlay && this.liveSubtitleText) {
+      const subDisplay = processed || this.composedSentence.trim();
+      if (subDisplay && subDisplay !== "Show a sign to begin translating...") {
+        this.liveSubtitleText.textContent = subDisplay;
+        this.liveSubtitleText.style.borderColor = accentColor;
+        this.liveSubtitleOverlay.style.display = "block";
+      } else {
+        this.liveSubtitleText.textContent = "";
+        this.liveSubtitleOverlay.style.display = "none";
+      }
+    }
+  }
+
+  async syncProcessedSentence() {
+    const reqId = ++this._sequenceReqCounter;
+    const tokens = this._getActiveSequenceTokens();
+    if (!tokens || tokens.length === 0) {
+      this.processedSentence = "";
+      this.renderProcessedSentenceUI();
+      return "";
+    }
+    const sentence = await this.resolveProcessedSentence(tokens, this.languageMode);
+    if (reqId === this._sequenceReqCounter) {
+      this.processedSentence = sentence;
+      this.renderProcessedSentenceUI();
+    }
+    return sentence;
+  }
+
+  _buildCommittedToken(sign, confidence = 1.0, signType = "letter") {
+    return {
+      text: sign,
+      confidence: typeof confidence === "number" ? confidence : 1.0,
+      language: this.languageMode || "ASL",
+      sign_type: this._normalizeTokenSignType(signType),
+      timestamp: Date.now() / 1000,
+    };
+  }
+
+  accumulateSign(sign, signType, confidence = 1.0) {
     // Ignore UNKNOWN or invalid signs
     if (!sign || sign === "UNKNOWN") return;
 
     if (sign === "SPACE") {
       this.appendChar(" ");
-    } else if (sign === "BACKSPACE" || sign === "CLEAR") {
+    } else if (sign === "CLEAR") {
+      this.clearComposedText();
+    } else if (sign === "BACKSPACE") {
       this.backspace();
     } else {
       if (this.composedSentence === "Show a sign to begin translating...") {
@@ -2301,15 +2540,19 @@ class UnmuteApp {
         this.composedSentence += " ";
       }
       this.composedSentence += sign + " ";
+      this.committedTokens.push(this._buildCommittedToken(sign, confidence, signType));
       this.updateSentenceUI();
+      this.syncProcessedSentence();
     }
   }
 
-  replaceLastCommittedWord(newSign) {
+  replaceLastCommittedWord(newSign, confidence = 1.0, signType = "phrase") {
     const oldSign = this.lastCommittedSignName;
     if (!this.composedSentence || this.composedSentence === "Show a sign to begin translating...") {
       this.composedSentence = newSign + " ";
+      this.committedTokens = [this._buildCommittedToken(newSign, confidence, signType)];
       this.updateSentenceUI();
+      this.syncProcessedSentence();
       return;
     }
 
@@ -2320,7 +2563,14 @@ class UnmuteApp {
       if (text.endsWith(oldSignTrimmed)) {
         const prefix = text.slice(0, text.length - oldSignTrimmed.length).trimEnd();
         this.composedSentence = (prefix ? prefix + " " : "") + newSign + " ";
+        const upgraded = this._buildCommittedToken(newSign, confidence, signType);
+        if (this.committedTokens.length > 0) {
+          this.committedTokens[this.committedTokens.length - 1] = upgraded;
+        } else {
+          this.committedTokens.push(upgraded);
+        }
         this.updateSentenceUI();
+        this.syncProcessedSentence();
         return;
       }
     }
@@ -2332,7 +2582,9 @@ class UnmuteApp {
     } else {
       this.composedSentence = newSign + " ";
     }
+    this.committedTokens = this._parseTokensFromText(this.composedSentence);
     this.updateSentenceUI();
+    this.syncProcessedSentence();
   }
 
   appendChar(char) {
@@ -2341,19 +2593,96 @@ class UnmuteApp {
     }
     this.composedSentence += char;
     this.updateSentenceUI();
+    this.syncProcessedSentence();
   }
 
   backspace() {
     if (this.composedSentence.length > 0) {
       this.composedSentence = this.composedSentence.slice(0, -1);
+      const expectedJoined = this.committedTokens.map(t => t.text).join(" ");
+      const trimmedCurrent = this.composedSentence.trim();
+      if (this.committedTokens.length > 0 && trimmedCurrent.length < expectedJoined.length) {
+        const lastTok = this.committedTokens[this.committedTokens.length - 1].text;
+        if (!trimmedCurrent.endsWith(lastTok)) {
+          const withoutLast = this.committedTokens.slice(0, -1).map(t => t.text).join(" ");
+          if (trimmedCurrent.length <= withoutLast.length) {
+            this.committedTokens.pop();
+          } else {
+            this.committedTokens = this._parseTokensFromText(this.composedSentence);
+          }
+        }
+      }
       this.updateSentenceUI();
+      this.syncProcessedSentence();
     }
   }
 
-  clearComposedText() {
+  _recordSpokenSentence(text, language = this.languageMode, tokenSignature = "") {
+    const cleanText = (text || "").trim();
+    if (!cleanText) return;
+    const lang = (language || "ASL").toString().trim().toUpperCase();
+    this.lastSpokenSentence = cleanText;
+    this.lastSpokenLanguage = lang;
+    this.lastSpokenTokensSignature = tokenSignature;
+    if (!Array.isArray(this.speechHistory)) {
+      this.speechHistory = [];
+    }
+    this.speechHistory.push({
+      text: cleanText,
+      language: lang,
+      tokenSignature,
+      timestamp: Date.now(),
+    });
+    if (this.speechHistory.length > 20) {
+      this.speechHistory = this.speechHistory.slice(-20);
+    }
+  }
+
+  async clearComposedText(options = {}) {
+    const clearHistory = Boolean(options && options.clearHistory);
     this.composedSentence = "";
+    this.committedTokens = [];
+    this.processedSentence = "";
+    this._sequenceReqCounter++;
+    this.hasCommittedInCurrentHandPresence = false;
+    this.lastCommittedSignName = null;
+    this.lastCommittedConf = 0;
+    this.lastCommittedSign = "";
+    this.lastCommittedTime = 0;
+    this.handDisappearedTime = null;
+    if (clearHistory) {
+      this.speechHistory = [];
+      this.lastSpokenSentence = "";
+      this.lastSpokenTokensSignature = "";
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window && window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+    }
     this.updateSentenceUI();
     showToast("Translation cleared", "info");
+
+    const lang = (this.languageMode || "ASL").toString().trim().toUpperCase();
+    if (this.ws && this.ws.readyState === 1) {
+      try {
+        this.ws.send(JSON.stringify({ type: "clear_sequence", language: lang }));
+      } catch (err) {
+        console.warn("WebSocket sequence clear failed:", err);
+      }
+    }
+    if (typeof fetch === "function") {
+      try {
+        await fetch("/api/sequence/clear", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            session_id: this.liveSessionId || "live_camera_session",
+            language: lang,
+          }),
+        });
+      } catch (err) {
+        console.warn("Backend sequence buffer clear unavailable:", err);
+      }
+    }
   }
 
   updateSentenceUI() {
@@ -2362,35 +2691,316 @@ class UnmuteApp {
     const words = this.composedSentence.trim().split(/\s+/).filter(Boolean);
     const counter = document.getElementById("stat-words-count");
     if (counter) counter.textContent = `Words: ${words.length}`;
+    this.renderProcessedSentenceUI();
   }
 
-  speakComposedText() {
+  async speakComposedText(toastMessage = null) {
     if (!this.composedSentence || this.composedSentence === "Show a sign to begin translating...") {
+      showToast("No translated text to read yet!", "error");
+      return false;
+    }
+    const tokens = this._getActiveSequenceTokens();
+    const tokenSig = tokens.map(t => (typeof t === "string" ? t : t.text)).join(" ");
+    let finalSentence = "";
+    if (tokens.length > 0) {
+      const reqId = ++this._sequenceReqCounter;
+      finalSentence = await this.resolveProcessedSentence(tokens, this.languageMode);
+      if (reqId === this._sequenceReqCounter) {
+        this.processedSentence = finalSentence;
+        this.renderProcessedSentenceUI();
+      }
+    } else {
+      finalSentence = this.composedSentence.trim();
+    }
+    const textToSpeak = (finalSentence || this.composedSentence).trim();
+    if (!textToSpeak) return false;
+    this._recordSpokenSentence(textToSpeak, this.languageMode, tokenSig);
+    this.speakText(textToSpeak, null, toastMessage);
+    return true;
+  }
+
+  async replaySpeech() {
+    const hasActiveText = Boolean(
+      this.composedSentence && this.composedSentence !== "Show a sign to begin translating..."
+    );
+    const activeLang = (this.languageMode || "ASL").toString().trim().toUpperCase();
+    const lastRecordedLang = (this.lastSpokenLanguage || "ASL").toString().trim().toUpperCase();
+    const activeTokens = hasActiveText ? this._getActiveSequenceTokens() : [];
+    const currentSig = activeTokens.map(t => (typeof t === "string" ? t : t.text)).join(" ");
+
+    if (
+      hasActiveText &&
+      (!this.lastSpokenSentence ||
+        currentSig !== (this.lastSpokenTokensSignature || "") ||
+        activeLang !== lastRecordedLang)
+    ) {
+      return await this.speakComposedText("Replaying translation 🔁");
+    }
+
+    const history = Array.isArray(this.speechHistory) ? this.speechHistory : [];
+    const latestEntry = history.length > 0 ? history[history.length - 1] : null;
+    const replayText = ((latestEntry && latestEntry.text) || this.lastSpokenSentence || this.processedSentence || "").trim();
+    if (replayText) {
+      const replayLang = (latestEntry && latestEntry.language) || this.lastSpokenLanguage || activeLang;
+      const langOverride = replayLang === "ISL" ? "en-IN" : "en-US";
+      this.speakText(replayText, langOverride, "Replaying translation 🔁");
+      return true;
+    }
+
+    if (hasActiveText) {
+      return await this.speakComposedText("Replaying translation 🔁");
+    }
+
+    showToast("No sentence available to replay yet!", "error");
+    return false;
+  }
+
+  async speakVideoTranscript(toastMessage = null) {
+    const rawText = (this.videoFullTranscript ? this.videoFullTranscript.textContent : "").trim();
+    const hasSegments = this.videoSegments && this.videoSegments.length > 0;
+    if (
+      (!hasSegments && (!rawText || rawText === "(No gestures detected)" || rawText === "Upload a video to see translation transcript."))
+    ) {
+      showToast("No video transcript available to read yet!", "error");
+      return false;
+    }
+    const tokens = hasSegments ? this.videoSegments : this._parseTokensFromText(rawText);
+    const tokenSig = tokens.map(t => (typeof t === "string" ? t : t.text)).join(" ");
+    const finalSentence = await this.resolveProcessedSentence(tokens, this.languageMode);
+    if (finalSentence) {
+      this.processedVideoTranscript = finalSentence;
+      this.updateVideoSubtitleOverlay();
+    }
+    const textToSpeak = (finalSentence || rawText).trim();
+    this._recordSpokenSentence(textToSpeak, this.languageMode, tokenSig);
+    this.speakText(textToSpeak, null, toastMessage);
+    return true;
+  }
+
+  async replayVideoTranscript() {
+    if (this.uploadedVideoPlayer) {
+      try {
+        this.uploadedVideoPlayer.currentTime = 0;
+        const playRes = this.uploadedVideoPlayer.play();
+        if (playRes && typeof playRes.catch === "function") {
+          playRes.catch(() => {});
+        }
+      } catch (e) {
+        // Ignore playback errors when running headless without media playback
+      }
+    }
+    return await this.speakVideoTranscript("Replaying video translation 🔁");
+  }
+
+  getSpeechLocale(language = this.languageMode) {
+    const norm = (language || "ASL").toString().trim().toUpperCase();
+    return norm === "ISL" ? "en-IN" : "en-US";
+  }
+
+  _normalizeLocaleTag(tag) {
+    return (tag || "").toString().trim().replace(/_/g, "-").toLowerCase();
+  }
+
+  getAvailableVoices() {
+    if (
+      typeof window !== "undefined" &&
+      "speechSynthesis" in window &&
+      window.speechSynthesis &&
+      typeof window.speechSynthesis.getVoices === "function"
+    ) {
+      const voices = window.speechSynthesis.getVoices();
+      return Array.isArray(voices) ? voices : [];
+    }
+    return [];
+  }
+
+  selectPreferredVoice(locale = this.getSpeechLocale(), voices = this.getAvailableVoices()) {
+    if (!Array.isArray(voices) || voices.length === 0) {
+      return null;
+    }
+    const targetNorm = this._normalizeLocaleTag(locale || "en-US");
+    const parts = targetNorm.split("-").filter(Boolean);
+    const baseLang = parts[0] || "en";
+    const region = parts[1] || "";
+
+    const voiceMap = this.selectedVoiceURIs && typeof this.selectedVoiceURIs === "object"
+      ? this.selectedVoiceURIs
+      : {};
+    const preferredId = voiceMap[locale] || voiceMap[targetNorm] || "";
+    if (preferredId) {
+      const explicit = voices.find(v => v && (v.voiceURI === preferredId || v.name === preferredId));
+      if (explicit) return explicit;
+    }
+
+    const exactMatches = voices.filter(v => v && this._normalizeLocaleTag(v.lang) === targetNorm);
+    if (exactMatches.length > 0) {
+      return (
+        exactMatches.find(v => v.default) ||
+        exactMatches.find(v => v.localService) ||
+        exactMatches[0]
+      );
+    }
+
+    if (region) {
+      const regionMatches = voices.filter(v => {
+        if (!v) return false;
+        const norm = this._normalizeLocaleTag(v.lang);
+        return norm.startsWith(`${baseLang}-`) && norm.endsWith(`-${region}`);
+      });
+      if (regionMatches.length > 0) {
+        return regionMatches.find(v => v.localService) || regionMatches[0];
+      }
+    }
+
+    const baseMatches = voices.filter(v => {
+      if (!v) return false;
+      const norm = this._normalizeLocaleTag(v.lang);
+      return norm === baseLang || norm.startsWith(`${baseLang}-`);
+    });
+    if (baseMatches.length > 0) {
+      return (
+        baseMatches.find(v => v.default) ||
+        baseMatches.find(v => v.localService) ||
+        baseMatches[0]
+      );
+    }
+
+    return null;
+  }
+
+  populateVoiceOptions() {
+    const lang = (this.languageMode || "ASL").toString().trim().toUpperCase() === "ISL" ? "ISL" : "ASL";
+    const locale = this.getSpeechLocale(lang);
+    const voices = this.getAvailableVoices();
+    const preferredVoice = this.selectPreferredVoice(locale, voices);
+
+    if (this.voiceLocaleBadge) {
+      const suffix = preferredVoice && preferredVoice.name ? ` • ${preferredVoice.name}` : "";
+      this.voiceLocaleBadge.textContent = `Speech: ${locale} (${lang})${suffix}`;
+    }
+
+    if (!this.voiceSelect) return;
+
+    const targetNorm = this._normalizeLocaleTag(locale);
+    const baseLang = targetNorm.split("-")[0] || "en";
+    const voiceMap = this.selectedVoiceURIs && typeof this.selectedVoiceURIs === "object"
+      ? this.selectedVoiceURIs
+      : {};
+    const savedSelection = voiceMap[locale] || "";
+
+    const matchingVoices = voices
+      .filter(v => {
+        if (!v || !v.lang) return false;
+        const norm = this._normalizeLocaleTag(v.lang);
+        return norm === baseLang || norm.startsWith(`${baseLang}-`);
+      })
+      .sort((a, b) => {
+        const aExact = this._normalizeLocaleTag(a.lang) === targetNorm ? 0 : 1;
+        const bExact = this._normalizeLocaleTag(b.lang) === targetNorm ? 0 : 1;
+        if (aExact !== bExact) return aExact - bExact;
+        return (a.name || "").localeCompare(b.name || "");
+      });
+
+    this.voiceSelect.innerHTML = "";
+    const autoOpt = document.createElement("option");
+    autoOpt.value = "";
+    autoOpt.textContent = preferredVoice
+      ? `Auto: ${preferredVoice.name} (${preferredVoice.lang})`
+      : `Auto Voice (${locale})`;
+    this.voiceSelect.appendChild(autoOpt);
+
+    matchingVoices.forEach(v => {
+      const opt = document.createElement("option");
+      const val = v.voiceURI || v.name || "";
+      opt.value = val;
+      opt.textContent = `${v.name || val} (${v.lang})`;
+      this.voiceSelect.appendChild(opt);
+    });
+
+    this.voiceSelect.value = savedSelection && matchingVoices.some(v => (v.voiceURI || v.name) === savedSelection)
+      ? savedSelection
+      : "";
+  }
+
+  async setLanguageMode(language) {
+    const normalized = (language || "ASL").toString().trim().toUpperCase() === "ISL" ? "ISL" : "ASL";
+    this.languageMode = normalized;
+
+    if (this.btnLangAsl) {
+      const isAsl = normalized === "ASL";
+      if (this.btnLangAsl.classList && typeof this.btnLangAsl.classList.toggle === "function") {
+        this.btnLangAsl.classList.toggle("active", isAsl);
+      }
+      if (typeof this.btnLangAsl.setAttribute === "function") {
+        this.btnLangAsl.setAttribute("aria-pressed", isAsl ? "true" : "false");
+      }
+    }
+    if (this.btnLangIsl) {
+      const isIsl = normalized === "ISL";
+      if (this.btnLangIsl.classList && typeof this.btnLangIsl.classList.toggle === "function") {
+        this.btnLangIsl.classList.toggle("active", isIsl);
+      }
+      if (typeof this.btnLangIsl.setAttribute === "function") {
+        this.btnLangIsl.setAttribute("aria-pressed", isIsl ? "true" : "false");
+      }
+    }
+
+    this.populateVoiceOptions();
+
+    if (this.ws && this.ws.readyState === 1) {
+      try {
+        this.ws.send(JSON.stringify({ type: "config", language: normalized }));
+      } catch (err) {
+        console.warn("WebSocket language sync failed:", err);
+      }
+    }
+
+    const locale = this.getSpeechLocale(normalized);
+    showToast(`Switched to ${normalized} (${locale})`, "info");
+
+    if (
+      (this.committedTokens && this.committedTokens.length > 0) ||
+      (this.composedSentence && this.composedSentence !== "Show a sign to begin translating...")
+    ) {
+      await this.syncProcessedSentence();
+    }
+
+    if (this.videoSegments && this.videoSegments.length > 0) {
+      await this.refreshVideoTranscriptDisplay();
+    }
+  }
+
+  speakText(text, langOverride = null, toastMessage = null) {
+    const cleanText = (text || "").trim();
+    if (!cleanText) {
       showToast("No translated text to read yet!", "error");
       return;
     }
-    this.speakText(this.composedSentence);
-  }
-
-  speakText(text) {
     if ("speechSynthesis" in window) {
       window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
+      const targetLocale = langOverride || this.getSpeechLocale(this.languageMode);
+      const utterance = new SpeechSynthesisUtterance(cleanText);
+      utterance.lang = targetLocale;
+      const matchedVoice = this.selectPreferredVoice(targetLocale);
+      if (matchedVoice) {
+        utterance.voice = matchedVoice;
+      }
       utterance.rate = 0.95;
       utterance.pitch = 1.0;
       window.speechSynthesis.speak(utterance);
-      showToast("Speaking translation 🔊", "success");
+      showToast(toastMessage || "Speaking translation 🔊", "success");
     } else {
       showToast("Text-to-speech is not supported on this browser.", "error");
     }
   }
 
   copyComposedText() {
-    if (!this.composedSentence) {
+    const textToCopy = (this.processedSentence || this.composedSentence || "").trim();
+    if (!textToCopy || textToCopy === "Show a sign to begin translating...") {
       showToast("Nothing to copy!", "error");
       return;
     }
-    navigator.clipboard.writeText(this.composedSentence).then(() => {
+    navigator.clipboard.writeText(textToCopy).then(() => {
       showToast("Copied to clipboard! 📋", "success");
     });
   }
@@ -2471,13 +3081,43 @@ class UnmuteApp {
       this.uploadedVideoPlayer.src = `/api/video-file/${jobId}`;
       this.uploadedVideoPlayer.load();
 
-      this.videoFullTranscript.textContent = data.full_transcript || "(No gestures detected)";
+      const rawTranscript = (data.full_transcript || "").trim();
+      this.rawVideoTranscript = rawTranscript;
+      await this.refreshVideoTranscriptDisplay();
       this.renderSegmentsList(this.videoSegments);
 
       showToast("Translation complete! 🎬", "success");
     } catch (err) {
       console.error(err);
       showToast("Error retrieving video results.", "error");
+    }
+  }
+
+  async refreshVideoTranscriptDisplay() {
+    const rawTranscript = (this.rawVideoTranscript || "").trim();
+    const hasSegments = this.videoSegments && this.videoSegments.length > 0;
+    let displayTranscript = rawTranscript || "(No gestures detected)";
+    if (hasSegments) {
+      const processed = await this.resolveProcessedSentence(this.videoSegments, this.languageMode);
+      if (processed) {
+        displayTranscript = processed;
+      }
+    }
+    this.processedVideoTranscript = displayTranscript;
+    if (this.videoFullTranscript) {
+      this.videoFullTranscript.textContent = displayTranscript;
+    }
+    if (this.videoRawGlosses) {
+      if (rawTranscript && rawTranscript !== displayTranscript) {
+        this.videoRawGlosses.textContent = `Raw glosses: ${rawTranscript}`;
+        this.videoRawGlosses.style.display = "block";
+      } else {
+        this.videoRawGlosses.textContent = "";
+        this.videoRawGlosses.style.display = "none";
+      }
+    }
+    if (this.overlaySubText && this.uploadedVideoPlayer) {
+      this.updateVideoSubtitleOverlay();
     }
   }
 
@@ -2509,7 +3149,13 @@ class UnmuteApp {
     const activeSeg = this.videoSegments.find(s => curTime >= s.start_time && curTime <= s.end_time);
 
     if (activeSeg) {
+      const color = this.getSignTypeBadgeColor(activeSeg.sign_type);
       this.overlaySubText.textContent = activeSeg.text;
+      this.overlaySubText.style.borderColor = color;
+      this.overlaySubText.style.display = "inline-block";
+    } else if (this.processedVideoTranscript && this.videoSegments.length > 0 && !this.uploadedVideoPlayer.paused) {
+      this.overlaySubText.textContent = this.processedVideoTranscript;
+      this.overlaySubText.style.borderColor = "#20bf6b";
       this.overlaySubText.style.display = "inline-block";
     } else {
       this.overlaySubText.style.display = "none";
@@ -2517,13 +3163,27 @@ class UnmuteApp {
   }
 
   resetVideoMode() {
+    if (typeof window !== "undefined" && "speechSynthesis" in window && window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+    }
     this.uploadDropzone.style.display = "block";
     this.processingPanel.style.display = "none";
     this.videoPreviewWrapper.style.display = "none";
     this.videoPlayerActions.style.display = "none";
     this.uploadedVideoPlayer.pause();
     this.uploadedVideoPlayer.src = "";
+    this.videoSegments = [];
+    this.rawVideoTranscript = "";
     this.videoFullTranscript.textContent = "Upload a video to see translation transcript.";
+    this.processedVideoTranscript = "";
+    if (this.overlaySubText) {
+      this.overlaySubText.textContent = "--";
+      this.overlaySubText.style.display = "none";
+    }
+    if (this.videoRawGlosses) {
+      this.videoRawGlosses.textContent = "";
+      this.videoRawGlosses.style.display = "none";
+    }
     this.segmentsList.innerHTML = '<div class="empty-segments-state">No segments detected yet.</div>';
     this.videoFileInput.value = "";
     this.activeJobId = null;
@@ -2619,7 +3279,8 @@ class UnmuteApp {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               image_base64: base64Data,
-              session_id: "practice_studio_session"
+              session_id: "practice_studio_session",
+              language: this.languageMode || "ASL"
             }),
           });
 
@@ -3148,6 +3809,7 @@ class UnmuteApp {
     }
 
     if (this.modalVisualizer3D) {
+      this.modalVisualizer3D.resume();
       this.modalVisualizer3D.setSign(sign);
       this.modalVisualizer3D.setViewPreset("front");
     } else {
@@ -3159,8 +3821,11 @@ class UnmuteApp {
     if (this.inspectorModal) {
       this.inspectorModal.style.display = "none";
     }
-    if (this.modalVisualizer3D && this.modalVisualizer3D.isAnimating) {
-      this.modalVisualizer3D.toggleAnimation();
+    if (this.modalVisualizer3D) {
+      if (this.modalVisualizer3D.isAnimating) {
+        this.modalVisualizer3D.toggleAnimation();
+      }
+      this.modalVisualizer3D.pause();
     }
     if (this.modalAnimActive) {
       this.modalAnimActive = false;
@@ -3418,3 +4083,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   window.app = new UnmuteApp();
 });
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { UnmuteApp };
+}
