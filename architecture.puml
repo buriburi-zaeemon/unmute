@@ -85,7 +85,7 @@ package "Sign Recognition Core Engine (sign_engine/)" {
     - 0.8s-0.9s Cooldown Debounce
   end note
 
-  component "Dynamic Sequence LSTM [Planned: Contributor 2]" as DynamicLSTM <<Planned>>
+  component "Dynamic Sequence LSTM [Track A Trained / Track B Wiring Pending]" as DynamicLSTM <<Model>>
   component "Custom Gesture Trainer (gesture_trainer.py, k-NN)" as CustTrainer <<Trainer>>
   component "Asynchronous Video Processor (video_processor.py)" as VidProc <<Worker>>
 }
@@ -153,8 +153,10 @@ package "Machine Learning Foundation (ml/)" {
   component "Static Model Evaluation Engine (ml/evaluation/evaluate_static.py)" as MLEvalEngine <<Engine>>
   component "Robustness & Benchmark Harness (ml/evaluation/robustness_test.py)" as MLRobust <<Benchmark>>
   component "Parity, Latency & Geometry Benchmark (integration_benchmark.py)" as MLIntBench <<Benchmark>>
-  component "Dynamic Sequence Preparation (ml/dynamic/sequence_preparation.py)" as MLDynPrep <<Pipeline>>
+  component "Dynamic Sequence Preparation (sequence_preparation.py, prepare_dynamic_dataset.py)" as MLDynPrep <<Pipeline>>
   component "Dynamic Sequence Dataset & Loaders (ml/dynamic/dataset.py)" as MLDynDataset <<Dataset>>
+  component "Dynamic LSTM Training Engine (ml/dynamic/train_dynamic.py)" as MLDynTrain <<Engine>>
+  component "Dynamic Evaluator & Signer Benchmark (ml/dynamic/evaluate_dynamic.py)" as MLDynEval <<Benchmark>>
 }
 
 ' ==========================================================
@@ -165,13 +167,17 @@ package "File Storage & Project Assets" {
     [asl_rf_model.joblib (Legacy RF)]
     [asl_static_mlp.pt (133,417 params)]
     [isl_static_mlp.pt (525,100 params)]
+    [asl_dynamic_lstm.pt (644,615 params)]
+    [isl_dynamic_lstm.pt (766,471 params)]
     [hand_landmarker.task & gesture_recognizer.task]
   }
 
   folder "Preprocessed Feature Datasets (data/)" as StorageData {
     [asl_train.npz, asl_val.npz, asl_test.npz]
     [isl_train.npz, isl_val.npz, isl_test.npz]
+    [asl_dynamic_*.npz, isl_dynamic_*.npz]
     [asl_manifest.json, isl_manifest.json]
+    [asl_dynamic_manifest.json, isl_dynamic_manifest.json]
   }
 
   folder "Uploaded & Processed Videos (uploads/)" as StorageUploads {
@@ -187,8 +193,11 @@ package "File Storage & Project Assets" {
   folder "Evaluation Reports & Handover (reports/)" as StorageReports {
     [asl_evaluation_report.json & asl_confusion_matrix.png]
     [isl_evaluation_report.json & isl_confusion_matrix.png]
+    [asl_dynamic_evaluation_report.json & asl_dynamic_confusion_matrix.png]
+    [isl_dynamic_evaluation_report.json & isl_dynamic_confusion_matrix.png]
+    [dynamic_signer_invariance_report.json]
     [model_comparison_report.json & week7_integration_benchmark.json]
-    [dynamic_dataset_strategy.md]
+    [dynamic_dataset_strategy.md & track_a_handover.md]
     [deep_code_analysis_report.md]
     [contributor_1_handover.md]
   }
@@ -308,6 +317,13 @@ MLIntBench -[#9C27B0]-> StorageReports : Exports week7_integration_benchmark.jso
 MLLabels -[#AD1457]-> MLDynPrep : Supplies Canonical 7 ASL & 7 ISL Dynamic Classes
 FeatEng -[#004D40]-> MLDynPrep : Streams Self-Phalange Invariant 109/228 Vectors
 MLDynPrep -[#F9A825]-> MLDynDataset : Builds Fixed T=30 Zero-Leakage Sequence Batches
-MLDynDataset ..[#4527A0]..> DynamicLSTM : Target Sequence Input (B, 30, 109/228) [Track A]
+MLDynPrep -[#FF5722]-> StorageData : Persists Dynamic .npz Splits & Manifests
+MLDynDataset -[#1E88E5]-> MLDynTrain : Feeds Sequence Batches (B, 30, 109/228)
+MLDynTrain -[#00E676]-> DynamicLSTM : Optimizes Bidirectional DynamicSignLSTM Weights
+MLDynDataset ..[#4527A0]..> DynamicLSTM : Direct Sequence Evaluation Input (Track A)
+DynamicLSTM ..[#7C4DFF]..> StorageModels : Persists asl_dynamic_lstm.pt & isl_dynamic_lstm.pt
+StorageModels ..[#FF4081]..> MLDynEval : Loads Trained DynamicSignLSTM Checkpoints
+StorageData -[#536DFE]-> MLDynEval : Supplies Held-Out Dynamic Test Sequences
+MLDynEval -[#D81B60]-> StorageReports : Exports Dynamic Metrics, Confusion Matrices & Signer Invariance
 
 @enduml
