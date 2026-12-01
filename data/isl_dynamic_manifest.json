@@ -1,0 +1,46 @@
+{
+  "language_mode": "ISL",
+  "sequence_length": 30,
+  "feature_dim": 228,
+  "classes": [
+    "HELLO",
+    "THANK YOU",
+    "YES",
+    "NO",
+    "PLEASE",
+    "HELP",
+    "WATER"
+  ],
+  "split_counts": {
+    "train": 252,
+    "val": 55,
+    "test": 49
+  },
+  "feature_dim_verified": 228,
+  "provenance": {
+    "wlasl_real_sequences": 20,
+    "kinematic_sequences": 336
+  },
+  "contains_kinematic_benchmark_data": true,
+  "unique_videos_per_split": {
+    "train": 132,
+    "val": 28,
+    "test": 28
+  },
+  "wlasl_fetch_summary": {
+    "metadata_url": "https://raw.githubusercontent.com/dxli94/WLASL/master/start_kit/WLASL_v0.3.json",
+    "attempted": 34,
+    "downloaded_valid_mp4": 20,
+    "extracted_with_hands": 20,
+    "failures": 14,
+    "per_class_extracted": {
+      "HELLO": 2,
+      "THANK YOU": 3,
+      "YES": 3,
+      "NO": 3,
+      "PLEASE": 3,
+      "HELP": 3,
+      "WATER": 3
+    }
+  }
+}

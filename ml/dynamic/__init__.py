@@ -18,14 +18,20 @@ from ml.dynamic.dataset import (
     DynamicSequenceDataset,
     create_dynamic_dataloaders,
 )
+from ml.dynamic.dynamic_lstm import (
+    DynamicSignLSTM,
+    create_dynamic_model,
+)
 
 __all__ = [
     "ASL_FEATURE_DIM",
     "DEFAULT_SEQUENCE_LENGTH",
     "DynamicSequenceDataset",
+    "DynamicSignLSTM",
     "ISL_FEATURE_DIM",
     "WLASL_METADATA_URL",
     "create_dynamic_dataloaders",
+    "create_dynamic_model",
     "extract_video_landmark_sequence",
     "filter_wlasl_instances",
     "get_dynamic_classes",
