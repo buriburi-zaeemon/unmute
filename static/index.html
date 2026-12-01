@@ -41,6 +41,10 @@
     </nav>
 
     <div class="header-right" style="display: flex; gap: 10px; align-items: center;">
+      <div class="lang-toggle" id="lang-toggle" role="group" aria-label="Sign Language Mode">
+        <button type="button" class="lang-btn active" id="btn-lang-asl" data-lang="ASL" aria-pressed="true" title="American Sign Language (en-US)">ASL</button>
+        <button type="button" class="lang-btn" id="btn-lang-isl" data-lang="ISL" aria-pressed="false" title="Indian Sign Language (en-IN)">ISL</button>
+      </div>
       <button class="secondary-btn glow-btn" id="btn-header-3d-guide" title="Open Interactive 3D Hand Model & Animated Guide" style="padding: 5px 12px; font-size: 0.78rem; border-color: var(--accent-cyan); color: var(--accent-cyan); font-weight: 700;">
         🖐️ 3D Hand Model
       </button>
@@ -108,6 +112,11 @@
                   <span id="badge-type">Alphabet</span> • <span id="badge-conf">0%</span>
                 </div>
               </div>
+
+              <!-- Live Multimodal Subtitle Overlay -->
+              <div class="live-subtitle-overlay" id="live-subtitle-overlay" style="display: none;">
+                <span class="live-subtitle-pill" id="live-subtitle-text"></span>
+              </div>
             </div>
 
             <!-- Camera Placeholder when stopped -->
@@ -146,6 +155,9 @@
                 <button class="action-btn" id="btn-tts" title="Speak sentence aloud">
                   <span>🔊</span> Listen
                 </button>
+                <button class="action-btn" id="btn-replay" title="Replay last spoken sentence">
+                  <span>🔁</span> Replay
+                </button>
                 <button class="action-btn" id="btn-copy" title="Copy to clipboard">
                   <span>📋</span> Copy
                 </button>
@@ -157,7 +169,12 @@
 
             <!-- Dynamic Sentence Display -->
             <div class="sentence-display" id="sentence-display">
+              <div class="processed-sentence-row" id="processed-sentence-row" style="display: none;">
+                <span class="processed-sentence-label">Sentence</span>
+                <div class="processed-sentence-text" id="processed-sentence-text"></div>
+              </div>
               <div class="composed-text" id="composed-text">Show a sign to begin translating...</div>
+              <div class="token-stream-chips" id="token-stream-chips"></div>
               <div class="letter-buffer-strip">
                 <span class="buffer-label">Active Sign:</span>
                 <span class="active-letter-badge" id="active-letter-badge">_</span>
@@ -171,6 +188,14 @@
               <button class="shortcut-btn" id="btn-add-space">␣ Space</button>
               <button class="shortcut-btn" id="btn-backspace">⌫ Backspace</button>
               <button class="shortcut-btn" id="btn-period">. Period</button>
+            </div>
+
+            <!-- Localized Speech Voice & Locale Controls -->
+            <div class="voice-locale-strip" id="voice-locale-strip">
+              <span class="voice-locale-badge" id="voice-locale-badge">Speech: en-US (ASL)</span>
+              <select class="voice-select" id="voice-select" aria-label="Speech Voice">
+                <option value="">Auto Voice (en-US)</option>
+              </select>
             </div>
           </div>
 
@@ -342,6 +367,7 @@
           <!-- Upload Actions / Reset -->
           <div class="video-player-actions" id="video-player-actions" style="display: none;">
             <button class="secondary-btn" id="btn-upload-another">Upload Another Video</button>
+            <button class="secondary-btn" id="btn-replay-video" title="Replay video and spoken transcript">🔁 Replay</button>
             <button class="primary-btn glow-btn" id="btn-speak-video-transcript">🔊 Read Full Transcript</button>
           </div>
 
@@ -366,6 +392,7 @@
             <div class="transcript-content" id="video-full-transcript">
               Upload a video to see translation transcript.
             </div>
+            <div class="raw-gloss-subline" id="video-raw-glosses" style="display: none;"></div>
           </div>
 
           <!-- Interactive Timestamped Segments List -->
