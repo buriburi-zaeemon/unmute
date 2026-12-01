@@ -69,3 +69,69 @@ def test_custom_gesture_endpoints():
     del_res = client.delete("/api/custom-gesture/TEST_GESTURE")
     assert del_res.status_code == 200
     assert del_res.json()["status"] == "success"
+
+
+def test_process_sequence_endpoint_strings_and_to_token_dict():
+    from ml.inference.static_predictor import StaticPredictionResult
+
+    # String tokens in ASL (default language)
+    asl_res = client.post(
+        "/api/process-sequence",
+        json={"tokens": ["i", "go", "home", "yesterday"]},
+    )
+    assert asl_res.status_code == 200
+    asl_data = asl_res.json()
+    assert asl_data["status"] == "success"
+    assert asl_data["language"] == "ASL"
+    assert asl_data["token_count"] == 4
+    assert asl_data["token_texts"] == ["I", "GO", "HOME", "YESTERDAY"]
+    assert asl_data["sentence"] == "I went home yesterday."
+    assert asl_data["normalized_tokens"][0]["language"] == "ASL"
+
+    # Mixed Contributor 1 to_token_dict() payloads + string tokens in ISL, including UNKNOWN skip
+    c1_hello = StaticPredictionResult(
+        predicted_sign="NAMASKAR",
+        raw_predicted_sign="NAMASKAR",
+        confidence=0.93,
+        is_confident=True,
+        language="ISL",
+        sign_type="static_phrase",
+        token_sign_type="phrase",
+    ).to_token_dict(timestamp=1700000001.0)
+    c1_unknown = StaticPredictionResult(
+        predicted_sign="UNKNOWN",
+        raw_predicted_sign="A",
+        confidence=0.40,
+        is_confident=False,
+        language="ISL",
+        sign_type="unknown",
+        token_sign_type="control",
+    ).to_token_dict(timestamp=1700000002.0)
+
+    isl_res = client.post(
+        "/api/process-sequence",
+        json={"tokens": [c1_hello, c1_unknown, "I", "YOU", "HELP"], "language": "isl"},
+    )
+    assert isl_res.status_code == 200
+    isl_data = isl_res.json()
+    assert isl_data["language"] == "ISL"
+    assert isl_data["token_texts"] == ["NAMASTE", "I", "YOU", "HELP"]
+    assert isl_data["normalized_tokens"][0]["sign_type"] == "phrase"
+    assert isl_data["normalized_tokens"][0]["confidence"] == pytest.approx(0.93)
+    assert isl_data["sentence"] == "Namaste, I will help you."
+
+
+def test_process_sequence_endpoint_empty_and_validation_errors():
+    empty_res = client.post("/api/process-sequence", json={"tokens": ["UNKNOWN", "  "]})
+    assert empty_res.status_code == 200
+    assert empty_res.json()["normalized_tokens"] == []
+    assert empty_res.json()["sentence"] == ""
+
+    bad_lang = client.post("/api/process-sequence", json={"tokens": ["HELLO"], "language": "FR"})
+    assert bad_lang.status_code == 400
+
+    bad_type = client.post(
+        "/api/process-sequence",
+        json={"tokens": [{"text": "HELLO", "sign_type": "invalid_type"}]},
+    )
+    assert bad_type.status_code == 400

@@ -4,7 +4,7 @@ Provides REST and WebSocket endpoints for real-time webcam inference,
 asynchronous video file processing, subtitle export, custom gesture training, and dictionary access.
 """
 
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Dict, Any, List, Optional, Tuple, Union
 import os
 import sys
 import uuid
@@ -36,6 +36,7 @@ from sign_engine.temporal_tracker import TemporalGestureTracker
 from sign_engine.gesture_trainer import GestureTrainer
 from sign_engine.video_processor import VideoProcessor, VideoProcessingResult
 from ml.inference import StaticSignPredictor, TemporalHysteresisSmoother
+from nlp import Token, SentenceProcessor
 
 # Initialize FastAPI App
 app = FastAPI(
@@ -68,6 +69,7 @@ dual_extractor = LandmarkExtractor(max_num_hands=2)
 classifier = ASLClassifier()
 gesture_trainer = GestureTrainer()
 feature_engineer = FeatureEngineer()
+sentence_processor = SentenceProcessor()
 try:
     static_predictor: Optional[StaticSignPredictor] = StaticSignPredictor()
 except Exception:
@@ -115,6 +117,83 @@ def _normalize_recognition_mode(recognition_mode: Optional[str]) -> str:
 class CustomGestureRequest(BaseModel):
     gesture_name: str
     landmarks_batch: List[List[List[float]]]
+
+
+class ProcessSequenceRequest(BaseModel):
+    tokens: List[Union[str, Dict[str, Any]]]
+    language: str = "ASL"
+
+
+_SEQUENCE_SIGN_TYPE_ALIASES: Dict[str, str] = {
+    "alphabet": "letter",
+    "static_phrase": "phrase",
+    "custom": "phrase",
+    "unknown": "control",
+}
+
+
+def _coerce_sequence_token(item: Union[str, Token, Dict[str, Any]], language: str) -> Optional[Token]:
+    """Convert raw string, Token, or predictor token dict into a normalized NLP Token."""
+    if isinstance(item, Token):
+        raw_token = Token(
+            text=item.text,
+            confidence=item.confidence,
+            language=language,
+            sign_type=item.sign_type,
+            timestamp=item.timestamp,
+        )
+    elif isinstance(item, dict):
+        raw_text = item.get("text")
+        if raw_text is None:
+            raw_text = item.get("predicted_sign", "")
+        text = str(raw_text).strip().upper()
+        if not text or text == "UNKNOWN":
+            return None
+
+        raw_conf = item.get("confidence")
+        if raw_conf is None:
+            raw_conf = 1.0
+        try:
+            confidence = float(raw_conf)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Invalid token confidence '{raw_conf}'.") from exc
+        if not math.isfinite(confidence):
+            raise ValueError("Token confidence must be a finite number.")
+
+        raw_sign_type = item.get("sign_type")
+        if raw_sign_type is None:
+            raw_sign_type = item.get("token_sign_type", "letter")
+        sign_type_clean = str(raw_sign_type).strip().lower()
+        sign_type = _SEQUENCE_SIGN_TYPE_ALIASES.get(sign_type_clean, sign_type_clean)
+
+        raw_ts = item.get("timestamp")
+        if raw_ts is None:
+            raw_ts = time.time()
+        try:
+            timestamp = float(raw_ts)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Invalid token timestamp '{raw_ts}'.") from exc
+        if not math.isfinite(timestamp):
+            raise ValueError("Token timestamp must be a finite number.")
+
+        raw_token = Token(
+            text=text,
+            confidence=confidence,
+            language=language,
+            sign_type=sign_type,
+            timestamp=timestamp,
+        )
+    elif isinstance(item, str):
+        text = item.strip().upper()
+        if not text or text == "UNKNOWN":
+            return None
+        raw_token = Token(text=text, confidence=1.0, language=language)
+    else:
+        raise ValueError(f"Unsupported token payload type: {type(item).__name__}")
+
+    if raw_token.text in ("", "UNKNOWN"):
+        return None
+    return sentence_processor.normalizer.normalize_token(raw_token)
 
 
 # Complete ASL Dictionary Data with authoritative anatomical guidance
@@ -721,3 +800,28 @@ async def delete_custom_gesture(gesture_name: str):
     if not success:
         raise HTTPException(status_code=404, detail="Gesture not found")
     return {"status": "success", "message": f"Deleted '{gesture_name}'"}
+
+
+# NLP Sequence-to-Sentence Formation Endpoint (Week 4 - Contributor 3)
+@app.post("/api/process-sequence")
+async def process_sequence(payload: ProcessSequenceRequest):
+    """Normalize raw ASL/ISL sign tokens and format a grammatical English sentence."""
+    try:
+        lang = _normalize_language(payload.language)
+        normalized_tokens: List[Token] = []
+        for item in payload.tokens:
+            coerced = _coerce_sequence_token(item, language=lang)
+            if coerced is not None:
+                normalized_tokens.append(coerced)
+    except ValueError as val_err:
+        raise HTTPException(status_code=400, detail=str(val_err))
+
+    sentence = sentence_processor.process_tokens(normalized_tokens, language=lang)
+    return {
+        "status": "success",
+        "language": lang,
+        "token_count": len(normalized_tokens),
+        "normalized_tokens": [tok.to_dict() for tok in normalized_tokens],
+        "token_texts": [tok.text for tok in normalized_tokens],
+        "sentence": sentence,
+    }
