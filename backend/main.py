@@ -4,7 +4,7 @@ Provides REST and WebSocket endpoints for real-time webcam inference,
 asynchronous video file processing, subtitle export, custom gesture training, and dictionary access.
 """
 
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Dict, Any, List, Optional, Tuple, Union
 import os
 import sys
 import uuid
@@ -36,6 +36,7 @@ from sign_engine.temporal_tracker import TemporalGestureTracker
 from sign_engine.gesture_trainer import GestureTrainer
 from sign_engine.video_processor import VideoProcessor, VideoProcessingResult
 from ml.inference import StaticSignPredictor, TemporalHysteresisSmoother
+from nlp import Token, SequenceBuffer, SentenceProcessor
 
 # Initialize FastAPI App
 app = FastAPI(
@@ -68,6 +69,7 @@ dual_extractor = LandmarkExtractor(max_num_hands=2)
 classifier = ASLClassifier()
 gesture_trainer = GestureTrainer()
 feature_engineer = FeatureEngineer()
+sentence_processor = SentenceProcessor()
 try:
     static_predictor: Optional[StaticSignPredictor] = StaticSignPredictor()
 except Exception:
@@ -115,6 +117,88 @@ def _normalize_recognition_mode(recognition_mode: Optional[str]) -> str:
 class CustomGestureRequest(BaseModel):
     gesture_name: str
     landmarks_batch: List[List[List[float]]]
+
+
+class ProcessSequenceRequest(BaseModel):
+    tokens: List[Union[str, Dict[str, Any]]]
+    language: str = "ASL"
+
+
+class SessionSequenceClearRequest(BaseModel):
+    session_id: Optional[str] = None
+    language: Optional[str] = None
+
+
+_SEQUENCE_SIGN_TYPE_ALIASES: Dict[str, str] = {
+    "alphabet": "letter",
+    "static_phrase": "phrase",
+    "custom": "phrase",
+    "unknown": "control",
+}
+
+
+def _coerce_sequence_token(item: Union[str, Token, Dict[str, Any]], language: str) -> Optional[Token]:
+    """Convert raw string, Token, or predictor token dict into a normalized NLP Token."""
+    if isinstance(item, Token):
+        raw_token = Token(
+            text=item.text,
+            confidence=item.confidence,
+            language=language,
+            sign_type=item.sign_type,
+            timestamp=item.timestamp,
+        )
+    elif isinstance(item, dict):
+        raw_text = item.get("text")
+        if raw_text is None:
+            raw_text = item.get("predicted_sign", "")
+        text = str(raw_text).strip().upper()
+        if not text or text == "UNKNOWN":
+            return None
+
+        raw_conf = item.get("confidence")
+        if raw_conf is None:
+            raw_conf = 1.0
+        try:
+            confidence = float(raw_conf)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Invalid token confidence '{raw_conf}'.") from exc
+        if not math.isfinite(confidence):
+            raise ValueError("Token confidence must be a finite number.")
+
+        raw_sign_type = item.get("sign_type")
+        if raw_sign_type is None:
+            raw_sign_type = item.get("token_sign_type", "letter")
+        sign_type_clean = str(raw_sign_type).strip().lower()
+        sign_type = _SEQUENCE_SIGN_TYPE_ALIASES.get(sign_type_clean, sign_type_clean)
+
+        raw_ts = item.get("timestamp")
+        if raw_ts is None:
+            raw_ts = time.time()
+        try:
+            timestamp = float(raw_ts)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Invalid token timestamp '{raw_ts}'.") from exc
+        if not math.isfinite(timestamp):
+            raise ValueError("Token timestamp must be a finite number.")
+
+        raw_token = Token(
+            text=text,
+            confidence=confidence,
+            language=language,
+            sign_type=sign_type,
+            timestamp=timestamp,
+        )
+    elif isinstance(item, str):
+        text = item.strip().upper()
+        if not text or text == "UNKNOWN":
+            return None
+        raw_token = Token(text=text, confidence=1.0, language=language)
+    else:
+        raise ValueError(f"Unsupported token payload type: {type(item).__name__}")
+
+    if raw_token.text in ("", "UNKNOWN"):
+        return None
+    return sentence_processor.normalizer.normalize_token(raw_token)
 
 
 # Complete ASL Dictionary Data with authoritative anatomical guidance
@@ -201,38 +285,98 @@ async def get_status():
     }
 
 
-# Session temporal trackers & hysteresis smoothers for REST / Practice Studio
+# Session temporal trackers, hysteresis smoothers & NLP sequence buffers
+session_state_lock = threading.Lock()
 session_trackers: Dict[str, Tuple[TemporalGestureTracker, float]] = {}
 session_smoothers: Dict[str, Tuple[TemporalHysteresisSmoother, float]] = {}
+session_sequence_buffers: Dict[str, Tuple[SequenceBuffer, float]] = {}
+
+
+def _prune_expired_sessions(registry: Dict[str, Tuple[Any, float]], now: float, ttl_seconds: float = 300.0) -> None:
+    expired = [s for s, (_, last_seen) in registry.items() if now - last_seen > ttl_seconds]
+    for s in expired:
+        registry.pop(s, None)
 
 
 def get_session_tracker(session_id: str) -> TemporalGestureTracker:
     now = time.time()
-    # Clean up expired sessions older than 5 minutes
-    expired = [s for s, (_, last_seen) in session_trackers.items() if now - last_seen > 300]
-    for s in expired:
-        session_trackers.pop(s, None)
-
-    if session_id not in session_trackers:
-        session_trackers[session_id] = (TemporalGestureTracker(window_size=36, cooldown_seconds=0.8), now)
-
-    tracker, _ = session_trackers[session_id]
-    session_trackers[session_id] = (tracker, now)
-    return tracker
+    with session_state_lock:
+        _prune_expired_sessions(session_trackers, now)
+        if session_id not in session_trackers:
+            session_trackers[session_id] = (TemporalGestureTracker(window_size=36, cooldown_seconds=0.8), now)
+        tracker, _ = session_trackers[session_id]
+        session_trackers[session_id] = (tracker, now)
+        return tracker
 
 
 def get_session_smoother(session_id: str) -> TemporalHysteresisSmoother:
     now = time.time()
-    expired = [s for s, (_, last_seen) in session_smoothers.items() if now - last_seen > 300]
-    for s in expired:
-        session_smoothers.pop(s, None)
+    with session_state_lock:
+        _prune_expired_sessions(session_smoothers, now)
+        if session_id not in session_smoothers:
+            session_smoothers[session_id] = (TemporalHysteresisSmoother(), now)
+        smoother, _ = session_smoothers[session_id]
+        session_smoothers[session_id] = (smoother, now)
+        return smoother
 
-    if session_id not in session_smoothers:
-        session_smoothers[session_id] = (TemporalHysteresisSmoother(), now)
 
-    smoother, _ = session_smoothers[session_id]
-    session_smoothers[session_id] = (smoother, now)
-    return smoother
+def _create_live_sequence_buffer(language: str = "ASL") -> SequenceBuffer:
+    return SequenceBuffer(
+        language=language,
+        confidence_threshold=0.50,
+        deduplication_window=1.0,
+        strict_lexicon_check=False,
+    )
+
+
+def get_session_sequence_buffer(session_id: str, language: str = "ASL") -> SequenceBuffer:
+    now = time.time()
+    with session_state_lock:
+        _prune_expired_sessions(session_sequence_buffers, now)
+        if session_id not in session_sequence_buffers:
+            session_sequence_buffers[session_id] = (_create_live_sequence_buffer(language), now)
+        seq_buf, _ = session_sequence_buffers[session_id]
+        if seq_buf.language != language:
+            seq_buf.set_language(language)
+        session_sequence_buffers[session_id] = (seq_buf, now)
+        return seq_buf
+
+
+def _sync_sequence_buffer(
+    sequence_buffer: Optional[SequenceBuffer],
+    rec_result: Optional[RecognitionResult],
+    language: str,
+) -> Dict[str, Any]:
+    """Update sequence buffer with stable recognition output and return NLP sentence state."""
+    if sequence_buffer is None:
+        return {}
+
+    with session_state_lock:
+        if sequence_buffer.language != language:
+            sequence_buffer.set_language(language)
+
+        if rec_result is not None and rec_result.is_stable:
+            sign = str(rec_result.predicted_sign or "").strip().upper()
+            if sign == "CLEAR":
+                sequence_buffer.clear()
+            elif sign == "BACKSPACE":
+                sequence_buffer.pop_last()
+            elif sign not in ("", "UNKNOWN", "SPACE"):
+                raw_type = str(rec_result.sign_type or "letter").strip().lower()
+                mapped_type = _SEQUENCE_SIGN_TYPE_ALIASES.get(raw_type, raw_type)
+                token = Token(
+                    text=sign,
+                    confidence=float(rec_result.confidence),
+                    language=language,
+                    sign_type=mapped_type,
+                )
+                sequence_buffer.add_token(token)
+
+        return {
+            "token_sequence": [tok.to_dict() for tok in sequence_buffer.get_tokens()],
+            "sequence_texts": sequence_buffer.get_token_texts(),
+            "processed_sentence": sentence_processor.process_buffer(sequence_buffer),
+        }
 
 
 def _infer_frame_sign(
@@ -243,6 +387,7 @@ def _infer_frame_sign(
     recognition_mode: str = "hybrid",
     include_landmarks: bool = True,
     smoother: Optional[TemporalHysteresisSmoother] = None,
+    sequence_buffer: Optional[SequenceBuffer] = None,
 ) -> Dict[str, Any]:
     """Unified single-frame and dual-hand inference pipeline shared by REST and WebSocket endpoints."""
     active_extractor = dual_extractor if language == "ISL" else extractor
@@ -252,7 +397,7 @@ def _infer_frame_sign(
         temporal_tracker.clear()
         frame_classifier.reset_buffer()
         state_cleared = smoother.record_missing_hand() if smoother is not None else True
-        return {
+        no_hand_payload: Dict[str, Any] = {
             "has_hands": False,
             "predicted_sign": None,
             "confidence": 0.0,
@@ -265,6 +410,8 @@ def _infer_frame_sign(
             "smoother_reset": state_cleared,
             "hands": [],
         }
+        no_hand_payload.update(_sync_sequence_buffer(sequence_buffer, None, language))
+        return no_hand_payload
 
     primary_hand = hand_result.hands[0]
     secondary_hand = hand_result.hands[1] if len(hand_result.hands) > 1 else None
@@ -364,6 +511,7 @@ def _infer_frame_sign(
     if include_landmarks and secondary_hand is not None:
         response_data["secondary_landmarks"] = secondary_hand.landmarks
 
+    response_data.update(_sync_sequence_buffer(sequence_buffer, rec_result, language))
     return response_data
 
 
@@ -396,6 +544,7 @@ async def predict_frame(payload: FramePredictRequest):
         sess_id = payload.session_id or "default_rest_session"
         temporal_tracker = get_session_tracker(sess_id)
         session_smoother = get_session_smoother(sess_id)
+        session_seq_buf = get_session_sequence_buffer(sess_id, language=lang)
         return _infer_frame_sign(
             img=img,
             temporal_tracker=temporal_tracker,
@@ -404,6 +553,7 @@ async def predict_frame(payload: FramePredictRequest):
             recognition_mode=rec_mode,
             include_landmarks=payload.include_landmarks,
             smoother=session_smoother,
+            sequence_buffer=session_seq_buf,
         )
 
     except HTTPException:
@@ -421,6 +571,7 @@ async def websocket_live_stream(websocket: WebSocket):
     session_smoother = TemporalHysteresisSmoother()
     session_language = "ASL"
     session_mode = "hybrid"
+    session_sequence_buffer = _create_live_sequence_buffer(language=session_language)
 
     try:
         while True:
@@ -438,9 +589,20 @@ async def websocket_live_stream(websocket: WebSocket):
                             new_lang = _normalize_language(req.get("language"))
                             if new_lang != session_language:
                                 session_smoother.reset()
+                                session_sequence_buffer.set_language(new_lang)
                             session_language = new_lang
                         if "recognition_mode" in req:
                             session_mode = _normalize_recognition_mode(req.get("recognition_mode"))
+                        if req.get("type") == "clear_sequence" or req.get("action") == "clear_sequence":
+                            session_sequence_buffer.clear()
+                            await websocket.send_json({
+                                "type": "sequence_cleared",
+                                "language": session_language,
+                                "token_sequence": [],
+                                "sequence_texts": [],
+                                "processed_sentence": "",
+                            })
+                            continue
                         raw_b64 = req.get("image_base64", "")
                         if raw_b64:
                             if "," in raw_b64:
@@ -478,6 +640,7 @@ async def websocket_live_stream(websocket: WebSocket):
                 session_mode,
                 True,
                 session_smoother,
+                session_sequence_buffer,
             )
             await websocket.send_json(res_payload)
 
@@ -721,3 +884,82 @@ async def delete_custom_gesture(gesture_name: str):
     if not success:
         raise HTTPException(status_code=404, detail="Gesture not found")
     return {"status": "success", "message": f"Deleted '{gesture_name}'"}
+
+
+# NLP Sequence-to-Sentence Formation Endpoint (Week 4 - Contributor 3)
+@app.post("/api/process-sequence")
+async def process_sequence(payload: ProcessSequenceRequest):
+    """Normalize raw ASL/ISL sign tokens and format a grammatical English sentence."""
+    try:
+        lang = _normalize_language(payload.language)
+        normalized_tokens: List[Token] = []
+        for item in payload.tokens:
+            coerced = _coerce_sequence_token(item, language=lang)
+            if coerced is not None:
+                normalized_tokens.append(coerced)
+    except ValueError as val_err:
+        raise HTTPException(status_code=400, detail=str(val_err))
+
+    sentence = sentence_processor.process_tokens(normalized_tokens, language=lang)
+    return {
+        "status": "success",
+        "language": lang,
+        "token_count": len(normalized_tokens),
+        "normalized_tokens": [tok.to_dict() for tok in normalized_tokens],
+        "token_texts": [tok.text for tok in normalized_tokens],
+        "sentence": sentence,
+    }
+
+
+@app.post("/api/sequence/clear")
+async def clear_session_sequence(payload: Optional[SessionSequenceClearRequest] = None):
+    """Clear the active NLP SequenceBuffer for a REST prediction session."""
+    req = payload or SessionSequenceClearRequest()
+    sess_id = req.session_id or "default_rest_session"
+    try:
+        target_lang = _normalize_language(req.language) if req.language is not None else None
+    except ValueError as val_err:
+        raise HTTPException(status_code=400, detail=str(val_err))
+
+    with session_state_lock:
+        if sess_id in session_sequence_buffers:
+            seq_buf, _ = session_sequence_buffers[sess_id]
+            seq_buf.clear()
+            if target_lang is not None and seq_buf.language != target_lang:
+                seq_buf.set_language(target_lang)
+            session_sequence_buffers[sess_id] = (seq_buf, time.time())
+        else:
+            seq_buf = _create_live_sequence_buffer(language=target_lang or "ASL")
+            session_sequence_buffers[sess_id] = (seq_buf, time.time())
+
+    return {
+        "status": "success",
+        "session_id": sess_id,
+        "language": seq_buf.language,
+        "token_sequence": [],
+        "sequence_texts": [],
+        "processed_sentence": "",
+    }
+
+
+@app.get("/api/sequence/{session_id}")
+async def get_session_sequence(session_id: str):
+    """Inspect current buffered NLP tokens and processed sentence for a session."""
+    with session_state_lock:
+        entry = session_sequence_buffers.get(session_id)
+        if entry is None:
+            return {
+                "session_id": session_id,
+                "language": "ASL",
+                "token_sequence": [],
+                "sequence_texts": [],
+                "processed_sentence": "",
+            }
+        seq_buf, _ = entry
+        return {
+            "session_id": session_id,
+            "language": seq_buf.language,
+            "token_sequence": [tok.to_dict() for tok in seq_buf.get_tokens()],
+            "sequence_texts": seq_buf.get_token_texts(),
+            "processed_sentence": sentence_processor.process_buffer(seq_buf),
+        }
