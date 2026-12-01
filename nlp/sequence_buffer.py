@@ -106,6 +106,19 @@ class SequenceBuffer:
         self._last_added_token = None
         self._last_added_timestamp = 0.0
 
+    def pop_last(self) -> Optional[Token]:
+        """Remove and return the most recently added token, if any."""
+        if not self._buffer:
+            return None
+        removed = self._buffer.pop()
+        if self._buffer:
+            self._last_added_token = self._buffer[-1]
+            self._last_added_timestamp = self._buffer[-1].timestamp
+        else:
+            self._last_added_token = None
+            self._last_added_timestamp = 0.0
+        return removed
+
     def __len__(self) -> int:
         return len(self._buffer)
 

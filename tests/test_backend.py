@@ -135,3 +135,122 @@ def test_process_sequence_endpoint_empty_and_validation_errors():
         json={"tokens": [{"text": "HELLO", "sign_type": "invalid_type"}]},
     )
     assert bad_type.status_code == 400
+
+
+def test_session_sequence_buffer_lifecycle_in_rest_and_websocket(monkeypatch):
+    import backend.main as bm
+    from sign_engine.asl_classifier import RecognitionResult
+    from sign_engine.feature_engineering import HandFeatures
+    from sign_engine.landmark_extractor import HandResult, SingleHandData
+
+    blank = np.zeros((100, 100, 3), dtype=np.uint8)
+    ok, enc = cv2.imencode(".jpg", blank)
+    assert ok
+    b64 = base64.b64encode(enc.tobytes()).decode("ascii")
+
+    # Build deterministic non-degenerate hand + features
+    lms = [(0.5, 0.8, 0.0)] * 21
+    hand = SingleHandData(lms, lms, "Right", 0.96, (0.2, 0.2, 0.8, 0.8), (20, 20, 80, 80))
+
+    class _MockExt:
+        def extract(self, _img):
+            return HandResult(hands=[hand], has_hands=True, image_shape=(100, 100, 3))
+
+    dummy_feats = HandFeatures(
+        normalized_landmarks=np.zeros((21, 3), dtype=np.float32),
+        local_landmarks=np.zeros((21, 3), dtype=np.float32),
+        joint_angles=[170.0] * 15,
+        finger_extensions=[0.9] * 5,
+        fingertip_distances={"thumb_index": 0.4},
+        thumb_position={},
+        palm_orientation={},
+        feature_vector=np.zeros(109, dtype=np.float32),
+    )
+
+    monkeypatch.setattr(bm, "extractor", _MockExt())
+    monkeypatch.setattr(bm, "dual_extractor", _MockExt())
+    monkeypatch.setattr(bm.feature_engineer, "extract_features", lambda _lms: dummy_feats)
+    monkeypatch.setattr(bm.feature_engineer, "extract_dual_features", lambda p, s=None: None)
+    monkeypatch.setattr(bm.gesture_trainer, "predict_custom", lambda _feats: None)
+
+    signs = iter([
+        RecognitionResult("I", 0.92, True, sign_type="alphabet"),
+        RecognitionResult("SPACE", 0.95, True, sign_type="action"),
+        RecognitionResult("UNKNOWN", 0.30, True, sign_type="control"),
+        RecognitionResult("GO", 0.90, True, sign_type="phrase"),
+        RecognitionResult("HOME", 0.91, True, sign_type="phrase"),
+        RecognitionResult("YESTERDAY", 0.93, True, sign_type="phrase"),
+    ])
+
+    def _next_clf(*_args, **_kwargs):
+        return next(signs)
+
+    monkeypatch.setattr(bm.classifier, "classify_hand", _next_clf)
+
+    sess_id = "subtask_4_2_rest_session"
+    client.post("/api/sequence/clear", json={"session_id": sess_id, "language": "ASL"})
+
+    for _ in range(6):
+        res = client.post(
+            "/api/predict-frame",
+            json={"image_base64": b64, "language": "ASL", "recognition_mode": "heuristic", "session_id": sess_id},
+        )
+        assert res.status_code == 200
+
+    seq_res = client.get(f"/api/sequence/{sess_id}")
+    assert seq_res.status_code == 200
+    seq_data = seq_res.json()
+    assert seq_data["sequence_texts"] == ["I", "GO", "HOME", "YESTERDAY"]
+    assert seq_data["processed_sentence"] == "I went home yesterday."
+
+    # Clear via endpoint
+    clr = client.post("/api/sequence/clear", json={"session_id": sess_id})
+    assert clr.status_code == 200
+    assert clr.json()["processed_sentence"] == ""
+    assert clr.json()["sequence_texts"] == []
+
+    # WebSocket session sequence accumulation + clear_sequence + config language switch reset
+    ws_signs = iter([
+        RecognitionResult("HELLO", 0.94, True, sign_type="phrase"),
+    ])
+    monkeypatch.setattr(bm.ASLClassifier, "classify_hand", lambda self, *a, **kw: next(ws_signs))
+
+    with client.websocket_connect("/ws/live-stream") as ws:
+        ws.send_json({"image_base64": b64})
+        ws_data = ws.receive_json()
+        assert ws_data["sequence_texts"] == ["HELLO"]
+        assert ws_data["processed_sentence"] == "Hello."
+
+        ws.send_json({"type": "clear_sequence"})
+        clr_ack = ws.receive_json()
+        assert clr_ack["type"] == "sequence_cleared"
+        assert clr_ack["processed_sentence"] == ""
+
+        ws.send_json({"type": "config", "language": "ISL"})
+        cfg_ack = ws.receive_json()
+        assert cfg_ack == {"type": "config_ack", "language": "ISL", "recognition_mode": "hybrid"}
+
+        # Accumulate in ASL again then switch to ISL to confirm language switch clears sequence buffer
+        ws.send_json({"type": "config", "language": "ASL"})
+        assert ws.receive_json()["language"] == "ASL"
+        ws_signs_2 = iter([RecognitionResult("HELLO", 0.94, True, sign_type="phrase")])
+        monkeypatch.setattr(bm.ASLClassifier, "classify_hand", lambda self, *a, **kw: next(ws_signs_2))
+        ws.send_json({"image_base64": b64})
+        assert ws.receive_json()["processed_sentence"] == "Hello."
+
+        ws.send_json({"type": "config", "language": "ISL"})
+        assert ws.receive_json()["language"] == "ISL"
+        monkeypatch.setattr(
+            bm,
+            "extractor",
+            type("_NoHand", (), {"extract": staticmethod(lambda _i: HandResult([], False, (100, 100, 3)))})(),
+        )
+        monkeypatch.setattr(
+            bm,
+            "dual_extractor",
+            type("_NoHand", (), {"extract": staticmethod(lambda _i: HandResult([], False, (100, 100, 3)))})(),
+        )
+        ws.send_json({"image_base64": b64})
+        empty_frame = ws.receive_json()
+        assert empty_frame["sequence_texts"] == []
+        assert empty_frame["processed_sentence"] == ""
