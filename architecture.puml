@@ -189,6 +189,7 @@ package "File Storage & Project Assets" {
     [isl_evaluation_report.json & isl_confusion_matrix.png]
     [model_comparison_report.json & week7_integration_benchmark.json]
     [dynamic_dataset_strategy.md]
+    [deep_code_analysis_report.md]
     [contributor_1_handover.md]
   }
 

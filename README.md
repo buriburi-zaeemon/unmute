@@ -214,6 +214,7 @@ unmute/
 │   ├── model_comparison_report.json # Robustness testing and legacy baseline comparison
 │   ├── week7_integration_benchmark.json # Live parity, CPU latency & diverse geometry results
 │   ├── dynamic_dataset_strategy.md # Track A dynamic vocabulary, WLASL survey & T=30 split spec
+│   ├── deep_code_analysis_report.md # Whitebox/blackbox bug-hunt, fixes & CPU optimization report
 │   └── contributor_1_handover.md    # Formal 13-point Contributor 1 final handover report
 ├── tests/                    # Automated pytest test suite
 │   ├── test_backend.py       # REST endpoint integration tests
@@ -227,7 +228,8 @@ unmute/
 │   ├── test_integration_e2e.py # Parity, CPU latency, hysteresis smoother & WS E2E tests
 │   ├── test_nlp_week2.py     # Structured Token & SequenceBuffer unit tests
 │   ├── test_nlp_week3.py     # ASL/ISL grammar engine & subtitle export tests
-│   └── test_full_system_audit.py # Exhaustive 10-domain full-system audit suite
+│   ├── test_full_system_audit.py # Exhaustive 10-domain full-system audit suite
+│   └── test_deep_blackbox_whitebox.py # Deep blackbox, whitebox, fuzz, concurrency & OPT suite
 ├── agent/                    # Contributor documentation, master plans, and audit reports
 │   └── docs/                 # Contributor prompts, weekly roadmaps, and audit files
 ├── architecture.puml         # Authoritative PlantUML system architecture diagram
