@@ -620,6 +620,18 @@ const FALLBACK_SIGN_GUIDE = {
       { finger: "Ring", state: "Straight upright" },
       { finger: "Pinky", state: "Straight upright" }
     ]
+  },
+  "THUMBS DOWN": {
+    sign: "THUMBS DOWN", category: "Phrase",
+    description: "Curl all four fingers loosely into a fist and point the thumb straight downward vertically.",
+    tips: "Inverse of 'THUMBS UP'; thumb points cleanly downward away from curled fist.",
+    keypoints: [
+      { finger: "Thumb", state: "Extended straight downward" },
+      { finger: "Index", state: "Curled into fist" },
+      { finger: "Middle", state: "Curled into fist" },
+      { finger: "Ring", state: "Curled into fist" },
+      { finger: "Pinky", state: "Curled into fist" }
+    ]
   }
 };
 

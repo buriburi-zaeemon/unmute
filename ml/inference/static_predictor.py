@@ -240,7 +240,7 @@ class StaticSignPredictor:
             f"single-hand fallback enabled), received {feat_dim}."
         )
 
-    @torch.no_grad()
+    @torch.inference_mode()
     def predict_proba(
         self,
         features: Union[np.ndarray, torch.Tensor, Sequence[float]],
@@ -257,7 +257,7 @@ class StaticSignPredictor:
         classes = self._classes[lang]
         return {classes[idx]: float(probs[idx]) for idx in range(len(classes))}
 
-    @torch.no_grad()
+    @torch.inference_mode()
     def predict(
         self,
         features: Union[np.ndarray, torch.Tensor, Sequence[float]],

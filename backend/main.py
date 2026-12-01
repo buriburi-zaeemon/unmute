@@ -9,6 +9,8 @@ import os
 import sys
 import uuid
 import base64
+import binascii
+import math
 import asyncio
 import threading
 import json
@@ -79,6 +81,7 @@ video_processor = VideoProcessor(
 
 # Video Processing Jobs in-memory registry
 video_jobs: Dict[str, Dict[str, Any]] = {}
+video_jobs_lock = threading.Lock()
 
 
 # Pydantic Request Models
@@ -330,6 +333,7 @@ def _infer_frame_sign(
             primary_hand,
             dynamic_sign=dyn_sign,
             dynamic_likelihoods=dyn_likelihoods,
+            precomputed_features=feats,
         )
 
     response_data: Dict[str, Any] = {
@@ -373,11 +377,16 @@ async def predict_frame(payload: FramePredictRequest):
         except ValueError as val_err:
             raise HTTPException(status_code=400, detail=str(val_err))
 
-        # Decode base64 image
-        raw_b64 = payload.image_base64
+        # Decode base64 image with strict format validation
+        raw_b64 = payload.image_base64.strip()
         if "," in raw_b64:
-            raw_b64 = raw_b64.split(",")[1]
-        img_bytes = base64.b64decode(raw_b64)
+            raw_b64 = raw_b64.split(",", 1)[1]
+        if not raw_b64:
+            raise HTTPException(status_code=400, detail="Empty base64 image payload")
+        try:
+            img_bytes = base64.b64decode(raw_b64, validate=True)
+        except (binascii.Error, ValueError):
+            raise HTTPException(status_code=400, detail="Invalid base64 image payload")
         np_arr = np.frombuffer(img_bytes, np.uint8)
         img = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
 
@@ -486,9 +495,10 @@ def _async_process_video_job(job_id: str, file_path: str):
     """Background worker for video translation job."""
     try:
         def on_progress(pct: float, msg: str):
-            if job_id in video_jobs:
-                video_jobs[job_id]["progress"] = round(pct, 1)
-                video_jobs[job_id]["status_message"] = msg
+            with video_jobs_lock:
+                if job_id in video_jobs:
+                    video_jobs[job_id]["progress"] = round(pct, 1)
+                    video_jobs[job_id]["status_message"] = msg
 
         result = video_processor.process_video(
             file_path,
@@ -510,25 +520,27 @@ def _async_process_video_job(job_id: str, file_path: str):
             for s in result.segments
         ]
 
-        video_jobs[job_id]["status"] = "completed"
-        video_jobs[job_id]["progress"] = 100.0
-        video_jobs[job_id]["status_message"] = "Processing complete!"
-        video_jobs[job_id]["result"] = {
-            "video_id": result.video_id,
-            "duration_seconds": result.duration_seconds,
-            "total_frames": result.total_frames,
-            "fps": result.fps,
-            "segments": segments_data,
-            "full_transcript": result.full_transcript,
-            "srt_content": result.srt_content,
-            "vtt_content": result.vtt_content,
-        }
+        with video_jobs_lock:
+            video_jobs[job_id]["status"] = "completed"
+            video_jobs[job_id]["progress"] = 100.0
+            video_jobs[job_id]["status_message"] = "Processing complete!"
+            video_jobs[job_id]["result"] = {
+                "video_id": result.video_id,
+                "duration_seconds": result.duration_seconds,
+                "total_frames": result.total_frames,
+                "fps": result.fps,
+                "segments": segments_data,
+                "full_transcript": result.full_transcript,
+                "srt_content": result.srt_content,
+                "vtt_content": result.vtt_content,
+            }
 
     except Exception as e:
-        if job_id in video_jobs:
-            video_jobs[job_id]["status"] = "failed"
-            video_jobs[job_id]["error"] = str(e)
-            video_jobs[job_id]["status_message"] = f"Error: {str(e)}"
+        with video_jobs_lock:
+            if job_id in video_jobs:
+                video_jobs[job_id]["status"] = "failed"
+                video_jobs[job_id]["error"] = str(e)
+                video_jobs[job_id]["status_message"] = f"Error: {str(e)}"
 
 
 @app.post("/api/upload-video")
@@ -547,17 +559,18 @@ async def upload_video(file: UploadFile = File(...)):
     with open(saved_path, "wb") as f:
         f.write(contents)
 
-    # Register job
-    video_jobs[job_id] = {
-        "job_id": job_id,
-        "original_filename": filename,
-        "saved_path": saved_path,
-        "status": "processing",
-        "progress": 0.0,
-        "status_message": "Queued for processing...",
-        "created_at": time.time(),
-        "result": None,
-    }
+    # Register job thread-safely
+    with video_jobs_lock:
+        video_jobs[job_id] = {
+            "job_id": job_id,
+            "original_filename": filename,
+            "saved_path": saved_path,
+            "status": "processing",
+            "progress": 0.0,
+            "status_message": "Queued for processing...",
+            "created_at": time.time(),
+            "result": None,
+        }
 
     # Start background processing thread
     t = threading.Thread(target=_async_process_video_job, args=(job_id, saved_path), daemon=True)
@@ -573,39 +586,40 @@ async def upload_video(file: UploadFile = File(...)):
 
 @app.get("/api/video-status/{job_id}")
 async def get_video_status(job_id: str):
-    if job_id not in video_jobs:
-        raise HTTPException(status_code=404, detail="Job not found")
-
-    job = video_jobs[job_id]
-    return {
-        "job_id": job_id,
-        "status": job["status"],
-        "progress": job["progress"],
-        "status_message": job["status_message"],
-        "error": job.get("error"),
-    }
+    with video_jobs_lock:
+        job = video_jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Job not found")
+        return {
+            "job_id": job_id,
+            "status": job["status"],
+            "progress": job["progress"],
+            "status_message": job["status_message"],
+            "error": job.get("error"),
+        }
 
 
 @app.get("/api/video-result/{job_id}")
 async def get_video_result(job_id: str):
-    if job_id not in video_jobs:
-        raise HTTPException(status_code=404, detail="Job not found")
-
-    job = video_jobs[job_id]
-    if job["status"] == "processing":
-        return {"job_id": job_id, "status": "processing", "progress": job["progress"]}
-    if job["status"] == "failed":
-        raise HTTPException(status_code=500, detail=job.get("error", "Processing failed"))
-
-    return job["result"]
+    with video_jobs_lock:
+        job = video_jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Job not found")
+        if job["status"] == "processing":
+            return {"job_id": job_id, "status": "processing", "progress": job["progress"]}
+        if job["status"] == "failed":
+            raise HTTPException(status_code=500, detail=job.get("error", "Processing failed"))
+        return job["result"]
 
 
 @app.get("/api/video-file/{job_id}")
 async def stream_video_file(job_id: str):
-    if job_id not in video_jobs:
-        raise HTTPException(status_code=404, detail="Job not found")
+    with video_jobs_lock:
+        job = video_jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Job not found")
+        file_path = job["saved_path"]
 
-    file_path = video_jobs[job_id]["saved_path"]
     if not os.path.exists(file_path):
         raise HTTPException(status_code=404, detail="Video file not found on disk")
 
@@ -616,10 +630,11 @@ async def stream_video_file(job_id: str):
 
 @app.get("/api/export-subtitles/{job_id}")
 async def export_subtitles(job_id: str, format: str = Query("srt", pattern="^(srt|vtt|json|txt)$")):
-    if job_id not in video_jobs or video_jobs[job_id]["status"] != "completed":
-        raise HTTPException(status_code=404, detail="Completed video job not found")
-
-    res = video_jobs[job_id]["result"]
+    with video_jobs_lock:
+        job = video_jobs.get(job_id)
+        if job is None or job["status"] != "completed":
+            raise HTTPException(status_code=404, detail="Completed video job not found")
+        res = job["result"]
 
     if format == "srt":
         return PlainTextResponse(
@@ -665,10 +680,24 @@ async def save_custom_gesture(payload: CustomGestureRequest):
     if not payload.landmarks_batch:
         raise HTTPException(status_code=400, detail="No landmark frames provided")
 
-    # Format landmark batch
+    # Format and strictly validate 21 finite (x, y, z) landmarks per frame
     formatted_batch: List[List[Tuple[float, float, float]]] = []
-    for raw_lms in payload.landmarks_batch:
-        formatted = [(float(pt[0]), float(pt[1]), float(pt[2]) if len(pt) > 2 else 0.0) for pt in raw_lms]
+    for frame_idx, raw_lms in enumerate(payload.landmarks_batch):
+        if len(raw_lms) != 21:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Frame {frame_idx} must contain exactly 21 hand landmarks, got {len(raw_lms)}.",
+            )
+        formatted: List[Tuple[float, float, float]] = []
+        for pt in raw_lms:
+            if len(pt) < 2:
+                raise HTTPException(status_code=400, detail=f"Frame {frame_idx} contains malformed landmark point.")
+            x = float(pt[0])
+            y = float(pt[1])
+            z = float(pt[2]) if len(pt) > 2 else 0.0
+            if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(z)):
+                raise HTTPException(status_code=400, detail=f"Frame {frame_idx} contains non-finite landmark coordinates.")
+            formatted.append((x, y, z))
         formatted_batch.append(formatted)
 
     total_samples = gesture_trainer.add_batch_samples(name, formatted_batch)
