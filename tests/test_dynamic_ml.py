@@ -17,7 +17,9 @@ from ml.dynamic import (
     DEFAULT_SEQUENCE_LENGTH,
     ISL_FEATURE_DIM,
     DynamicSequenceDataset,
+    DynamicSignLSTM,
     create_dynamic_dataloaders,
+    create_dynamic_model,
     extract_video_landmark_sequence,
     filter_wlasl_instances,
     get_dynamic_classes,
@@ -26,6 +28,15 @@ from ml.dynamic import (
     resample_or_pad_sequence,
     save_dynamic_splits_npz,
     split_sequences_by_video_id,
+)
+from ml.dynamic.prepare_dynamic_dataset import (
+    generate_kinematic_sequence,
+    prepare_dynamic_dataset_pipeline,
+)
+from ml.dynamic.train_dynamic import train_dynamic_model
+from ml.dynamic.evaluate_dynamic import (
+    evaluate_dynamic_checkpoint,
+    evaluate_dynamic_signer_invariance,
 )
 
 
@@ -136,4 +147,115 @@ def test_extract_video_landmark_sequence_real_sample_clip():
     isl_meta = extract_video_landmark_sequence(str(sample_mp4), language="ISL", target_len=30)
     assert isl_meta["sequence"].shape == (30, 228)
     assert np.all(np.isfinite(isl_meta["sequence"]))
+
+
+def test_dynamic_lstm_forward_backward_and_checkpoint_roundtrip(tmp_path):
+    for lang, dim in (("ASL", 109), ("ISL", 228)):
+        model = create_dynamic_model(language=lang, hidden_dim=64, num_layers=2)
+        xb = torch.randn(4, 30, dim)
+        yb = torch.arange(4) % 7
+        logits = model(xb)
+        assert logits.shape == (4, 7)
+
+        loss = torch.nn.CrossEntropyLoss()(logits, yb)
+        loss.backward()
+        for name, param in model.named_parameters():
+            assert param.grad is not None and torch.all(torch.isfinite(param.grad)), f"Invalid grad in {name}"
+
+        # Unbatched (T, D) inference
+        probs = model.predict_proba(xb[0])
+        assert probs.shape == (7,) and torch.isclose(probs.sum(), torch.tensor(1.0), atol=1e-4)
+
+        ckpt = tmp_path / f"{lang.lower()}_dyn.pt"
+        model.save_checkpoint(str(ckpt), metadata={"epoch": 1})
+        restored = DynamicSignLSTM.load_checkpoint(str(ckpt))
+        assert torch.allclose(model.predict_proba(xb), restored.predict_proba(xb), atol=1e-5)
+
+        with pytest.raises(ValueError, match="Expected feature dim"):
+            restored(torch.zeros((2, 30, dim + 1)))
+
+
+def test_kinematic_sequence_motion_and_isolated_train_eval_pipeline(tmp_path):
+    seq_hello = generate_kinematic_sequence("HELLO", "ASL", "standard", seed=1)
+    seq_yes = generate_kinematic_sequence("YES", "ASL", "child_small_scale", seed=2)
+    assert seq_hello.shape == (30, 109) and seq_yes.shape == (30, 109)
+    assert np.std(seq_hello, axis=0).max() > 1e-3  # Genuine temporal change across frames
+    assert not np.allclose(seq_hello, seq_yes)
+
+    data_dir = tmp_path / "data"
+    ckpt_dir = tmp_path / "models"
+    rep_dir = tmp_path / "reports"
+    prepare_dynamic_dataset_pipeline(
+        language="ASL",
+        output_dir=str(data_dir),
+        videos_per_class=6,
+        clips_per_video=1,
+        fetch_wlasl=False,
+        seed=11,
+    )
+    hist = train_dynamic_model(
+        language="ASL",
+        data_dir=str(data_dir),
+        checkpoint_dir=str(ckpt_dir),
+        epochs=6,
+        batch_size=8,
+        hidden_dim=32,
+        patience=4,
+    )
+    assert hist["best_epoch"] >= 1 and (ckpt_dir / "asl_dynamic_lstm.pt").exists()
+
+    rep = evaluate_dynamic_checkpoint(
+        checkpoint_path=str(ckpt_dir / "asl_dynamic_lstm.pt"),
+        test_data_path=str(data_dir / "asl_dynamic_test.npz"),
+        language="ASL",
+        output_dir=str(rep_dir),
+    )
+    assert 0.0 <= rep["accuracy"] <= 1.0
+    assert (rep_dir / "asl_dynamic_evaluation_report.json").exists()
+    assert (rep_dir / "asl_dynamic_confusion_matrix.png").exists()
+
+    inv = evaluate_dynamic_signer_invariance(
+        asl_checkpoint=str(ckpt_dir / "asl_dynamic_lstm.pt"),
+        isl_checkpoint=str(ckpt_dir / "missing_isl.pt"),
+        output_path=str(rep_dir / "signer_inv.json"),
+        trials_per_class=1,
+    )
+    assert "ASL" in inv["languages"] and len(inv["languages"]["ASL"]["profiles"]) == 4
+
+
+def test_repo_dynamic_datasets_checkpoints_and_reports_integrity():
+    for lang, dim in (("ASL", 109), ("ISL", 228)):
+        prefix = lang.lower()
+        manifest = json.loads((REPO_ROOT / "data" / f"{prefix}_dynamic_manifest.json").read_text(encoding="utf-8"))
+        assert manifest["feature_dim"] == dim and len(manifest["classes"]) == 7
+
+        split_vids = {}
+        for split in ("train", "val", "test"):
+            seqs, lbls, vids, classes = load_dynamic_splits_npz(str(REPO_ROOT / "data" / f"{prefix}_dynamic_{split}.npz"))
+            assert seqs.ndim == 3 and seqs.shape[1:] == (30, dim)
+            assert np.all(np.isfinite(seqs))
+            assert set(lbls.tolist()).issubset(set(range(7)))
+            assert classes == get_dynamic_classes(lang)
+            split_vids[split] = set(vids.tolist())
+        assert split_vids["train"].isdisjoint(split_vids["val"])
+        assert split_vids["train"].isdisjoint(split_vids["test"])
+        assert split_vids["val"].isdisjoint(split_vids["test"])
+
+        ckpt_path = REPO_ROOT / "models" / f"{prefix}_dynamic_lstm.pt"
+        assert ckpt_path.exists()
+        model = DynamicSignLSTM.load_checkpoint(str(ckpt_path), map_location="cpu")
+        probs = model.predict_proba(torch.zeros((2, 30, dim)))
+        assert torch.allclose(probs.sum(dim=-1), torch.ones(2), atol=1e-4)
+
+        rep_path = REPO_ROOT / "reports" / f"{prefix}_dynamic_evaluation_report.json"
+        cm_path = REPO_ROOT / "reports" / f"{prefix}_dynamic_confusion_matrix.png"
+        assert rep_path.exists() and cm_path.exists()
+        rep = json.loads(rep_path.read_text(encoding="utf-8"))
+        assert {"language", "accuracy", "macro_f1", "weighted_f1", "unique_test_videos"}.issubset(rep.keys())
+
+    inv_path = REPO_ROOT / "reports" / "dynamic_signer_invariance_report.json"
+    assert inv_path.exists()
+    inv_rep = json.loads(inv_path.read_text(encoding="utf-8"))
+    assert {"ASL", "ISL"}.issubset(inv_rep["languages"].keys())
+
 

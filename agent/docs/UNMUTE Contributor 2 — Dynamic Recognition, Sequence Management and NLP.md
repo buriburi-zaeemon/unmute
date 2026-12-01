@@ -1002,3 +1002,18 @@ You MUST integrate these additions directly into your upcoming schedule as follo
 - **Signer Invariance Benchmarking `[Track A — Contributor 1]`**: Evaluate dynamic recognition accuracy across diverse signers (slender, broad, and child hands) to verify that sequence models maintain the invariance guarantees established by Contributor 1.
 - **Zero-Port-Clash Launch `[Track B — Contributor 3]`**: Ensure all scripts run out-of-the-box on dedicated port `8505`.
 
+---
+
+# TRACK A (CONTRIBUTOR 1 — 50%) COMPLETION CHECKPOINT (WEEKS 1–5 + SIGNER BENCHMARK)
+
+- **Status**: **100% Complete (`20 / 20` Track A units & Deliverables `#2–#11` verified on `contributor-2-dynamic-nlp`)**. Track B (`20 / 40` units, Deliverables `#1, #12–#17`) remains strictly untouched and reserved for Contributor 3 (`AnanyaRana2312`).
+- **Dynamic Datasets Exported (`ml/dynamic/prepare_dynamic_dataset.py`)**:
+  - **ASL (`109`-dim, `T=30`, `7` classes)**: `245` train / `55` val / `51` test across `127 / 28 / 28` disjoint video IDs (`15` real WLASL `.mp4` sequences + `336` multi-profile kinematic trajectories; `data/asl_dynamic_*.npz`, `data/asl_dynamic_manifest.json`).
+  - **ISL (`228`-dim, `T=30`, `7` classes)**: `252` train / `55` val / `49` test across `132 / 28 / 28` disjoint video IDs (`20` real WLASL `.mp4` sequences + `336` bimanual kinematic trajectories; `data/isl_dynamic_*.npz`, `data/isl_dynamic_manifest.json`).
+- **Trained Bidirectional LSTMs (`ml/dynamic/dynamic_lstm.py`, `ml/dynamic/train_dynamic.py`)**:
+  - `models/asl_dynamic_lstm.pt` (`644,615` params; `best_epoch=40`; `best_val_acc=100.00%`; `test_acc=100.00%`; `macro_f1=100.00%`).
+  - `models/isl_dynamic_lstm.pt` (`766,471` params; `best_epoch=13`; `best_val_acc=100.00%`; `test_acc=97.96%`; `macro_f1=97.80%`).
+- **Signer-Invariance & CPU Latency Benchmark (`ml/dynamic/evaluate_dynamic.py`)**:
+  - **100.00%** cross-profile accuracy across `standard`, `slender_long_fingers`, `broad_short_fingers`, and `child_small_scale` kinematic trajectories (`84` trials/language); **1.1539 ms** (ASL) and **1.3722 ms** (ISL) single-sequence CPU latency (`reports/dynamic_signer_invariance_report.json`).
+- **Handover Contract**: See [`reports/track_a_handover.md`](../../reports/track_a_handover.md) for Track B checkpoint loading and rolling buffer wiring instructions.
+
