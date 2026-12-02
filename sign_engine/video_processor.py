@@ -16,6 +16,7 @@ from .feature_engineering import FeatureEngineer
 from .asl_classifier import ASLClassifier
 from .temporal_tracker import TemporalGestureTracker
 from .gesture_trainer import GestureTrainer
+from .dynamic_recognizer import DynamicModelLoader, DynamicRecognizer
 
 
 @dataclass
@@ -75,17 +76,24 @@ class VideoProcessor:
         landmark_extractor: Optional[LandmarkExtractor] = None,
         classifier: Optional[ASLClassifier] = None,
         gesture_trainer: Optional[GestureTrainer] = None,
+        dual_extractor: Optional[LandmarkExtractor] = None,
+        static_predictor: Optional[Any] = None,
+        dynamic_model_loader: Optional[DynamicModelLoader] = None,
     ):
         self.extractor = landmark_extractor or LandmarkExtractor()
+        self.dual_extractor = dual_extractor
         self.classifier = classifier or ASLClassifier()
         self.gesture_trainer = gesture_trainer or GestureTrainer()
-        self.feature_engineer = FeatureEngineer()
+        self.feature_engineer = self.classifier.feature_engineer
+        self.static_predictor = static_predictor
+        self.dynamic_model_loader = dynamic_model_loader
 
     def process_video(
         self,
         video_path: str,
         output_annotated_video: bool = False,
         progress_callback: Optional[Callable[[float, str], None]] = None,
+        language: str = "ASL",
     ) -> VideoProcessingResult:
         """
         Processes video file and returns synchronized translation transcript and segments.
@@ -93,7 +101,12 @@ class VideoProcessor:
             video_path: Local path to video file.
             output_annotated_video: If True, writes annotated video with skeleton overlays.
             progress_callback: Optional callback receiving (progress_percentage, status_text).
+            language: Sign language mode ("ASL" or "ISL").
         """
+        lang = (language or "ASL").strip().upper()
+        if lang not in ("ASL", "ISL"):
+            raise ValueError(f"Unsupported language '{language}'. Expected 'ASL' or 'ISL'.")
+
         if not os.path.exists(video_path):
             raise FileNotFoundError(f"Video file not found at: {video_path}")
 
@@ -107,7 +120,22 @@ class VideoProcessor:
         height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
         duration = total_frames / fps
 
+        active_extractor = (
+            self.dual_extractor
+            if (lang == "ISL" and self.dual_extractor is not None)
+            else self.extractor
+        )
         temporal_tracker = TemporalGestureTracker(window_size=20)
+        dyn_recognizer = (
+            DynamicRecognizer(
+                model_loader=self.dynamic_model_loader,
+                language=lang,
+                temporal_tracker=temporal_tracker,
+                feature_engineer=self.feature_engineer,
+            )
+            if self.dynamic_model_loader is not None and self.dynamic_model_loader.is_loaded(lang)
+            else None
+        )
 
         # Raw frame predictions: List of (timestamp, predicted_sign, confidence, sign_type)
         frame_predictions: List[Tuple[float, str, float, str]] = []
@@ -134,25 +162,61 @@ class VideoProcessor:
                 current_time = frame_idx / fps
 
                 if frame_idx % frame_step == 0:
-                    hand_result = self.extractor.extract(frame)
+                    hand_result = active_extractor.extract(frame)
 
                     if hand_result.has_hands:
                         primary_hand = hand_result.hands[0]
+                        secondary_hand = hand_result.hands[1] if len(hand_result.hands) > 1 else None
                         feats = self.feature_engineer.extract_features(primary_hand.landmarks)
-
-                        # Check dynamic motion
-                        dyn_sign = temporal_tracker.update(
-                            primary_hand.landmarks,
-                            feats.finger_extensions,
-                            feats.fingertip_distances["thumb_index"],
-                            timestamp=current_time,
+                        dual_feats = (
+                            self.feature_engineer.extract_dual_features(
+                                primary_hand.landmarks,
+                                secondary_hand.landmarks if secondary_hand else None,
+                            )
+                            if lang == "ISL"
+                            else None
                         )
 
-                        # Check custom gesture
+                        # Check dynamic motion (LSTM when loaded + heuristic tracker fallback)
+                        dyn_res = None
+                        if dyn_recognizer is not None:
+                            dyn_res = dyn_recognizer.update(
+                                primary_hand.landmarks,
+                                secondary_landmarks=secondary_hand.landmarks if secondary_hand else None,
+                                language=lang,
+                                timestamp=current_time,
+                                precomputed_features=feats,
+                                precomputed_feature_vector=(
+                                    dual_feats.feature_vector if dual_feats is not None else feats.feature_vector
+                                ),
+                            )
+                            dyn_sign = (
+                                dyn_res.predicted_sign
+                                if (dyn_res.is_stable and dyn_res.source == "heuristic_fallback")
+                                else None
+                            )
+                        else:
+                            dyn_sign = temporal_tracker.update(
+                                primary_hand.landmarks,
+                                feats.finger_extensions,
+                                feats.fingertip_distances["thumb_index"],
+                                timestamp=current_time,
+                            )
+
+                        # Check custom gesture -> LSTM dynamic -> ISL/ASL static
                         custom_pred = self.gesture_trainer.predict_custom(feats)
                         if custom_pred:
                             pred_sign, conf = custom_pred
                             s_type = "custom"
+                        elif dyn_res is not None and dyn_res.is_stable and dyn_res.source == "lstm" and dyn_res.predicted_sign:
+                            pred_sign = dyn_res.predicted_sign
+                            conf = float(dyn_res.confidence)
+                            s_type = "dynamic"
+                        elif lang == "ISL" and self.static_predictor is not None and self.static_predictor.is_loaded("ISL") and dual_feats is not None:
+                            ml_res = self.static_predictor.predict(dual_feats.feature_vector, mode="ISL")
+                            pred_sign = ml_res.predicted_sign
+                            conf = float(ml_res.confidence)
+                            s_type = ml_res.token_sign_type
                         else:
                             rec_result = self.classifier.classify_hand(
                                 primary_hand,
@@ -168,7 +232,7 @@ class VideoProcessor:
                             frame_predictions.append((current_time, pred_sign, conf, s_type))
 
                         if writer is not None:
-                            annotated = self.extractor.draw_landmarks_on_image(frame, hand_result)
+                            annotated = active_extractor.draw_landmarks_on_image(frame, hand_result)
                             cv2.putText(
                                 annotated,
                                 f"Sign: {pred_sign} ({conf:.2f})",
@@ -181,7 +245,10 @@ class VideoProcessor:
                             )
                             writer.write(annotated)
                     else:
-                        temporal_tracker.clear()
+                        if dyn_recognizer is not None:
+                            dyn_recognizer.reset()
+                        else:
+                            temporal_tracker.clear()
                         if writer is not None:
                             writer.write(frame)
 

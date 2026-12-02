@@ -570,4 +570,77 @@ def test_universal_hand_proportion_invariance():
     assert "U" in [p.label for p in res_broad.top_predictions]
 
 
+def test_temporal_tracker_velocity_and_static_collision_guards():
+    """Verify hardened TemporalGestureTracker rejects slow static drift and static/dynamic collisions."""
+    # 1. Slow horizontal drift of held STOP/B/5 (< min_wrist_velocity) must never misfire HELLO
+    slow_drift_tracker = TemporalGestureTracker(window_size=36, cooldown_seconds=0.8)
+    for i in range(20):
+        # Total drift 0.08 across 3.8s -> speed ~0.04/s (< 0.12/s)
+        x_val = 0.48 + 0.04 * np.sin(i * 0.45)
+        lms = [(x_val, 0.55, 0.0)] * 21
+        det = slow_drift_tracker.update(
+            landmarks=lms,
+            finger_extensions=[0.8, 0.95, 0.95, 0.95, 0.95],
+            thumb_index_dist=0.45,
+            timestamp=i * 0.2,
+        )
+        assert det is None
+    assert slow_drift_tracker.get_dynamic_likelihoods() == {}
+
+    # Stationary held pose after settling enters resting-pose quiet state
+    for j in range(6):
+        slow_drift_tracker.update(
+            landmarks=[(0.50, 0.55, 0.0)] * 21,
+            finger_extensions=[0.8, 0.95, 0.95, 0.95, 0.95],
+            thumb_index_dist=0.45,
+            timestamp=4.0 + j * 0.2,
+        )
+    assert slow_drift_tracker.is_resting_pose() is True
+
+    # 2. Vertical THUMBS UP movement (thumb high) must never trigger YES nodding fist
+    thumbs_tracker = TemporalGestureTracker(window_size=30, cooldown_seconds=0.0)
+    for i in range(16):
+        y_val = 0.55 + 0.06 * np.sin(i * 0.8)
+        lms = [(0.5, y_val, 0.0)] * 21
+        det = thumbs_tracker.update(
+            landmarks=lms,
+            finger_extensions=[0.85, 0.1, 0.1, 0.1, 0.1],  # Thumb extended high
+            thumb_index_dist=0.30,
+            timestamp=i * 0.05,
+        )
+        assert det != "YES"
+
+    # 3. Vigorous open-hand wave starting at timestamp=0.0 with cooldown=0.8 works (fixes t=0.0 bug)
+    hello_tracker = TemporalGestureTracker(window_size=24, cooldown_seconds=0.8)
+    hits = []
+    for i in range(16):
+        x_val = 0.5 + 0.10 * np.sin(i * 0.8)
+        lms = [(x_val, 0.55, 0.0)] * 21
+        det = hello_tracker.update(
+            landmarks=lms,
+            finger_extensions=[0.8, 0.95, 0.95, 0.95, 0.95],
+            thumb_index_dist=0.5,
+            timestamp=i * 0.05,  # Starts at t=0.0 < cooldown 0.8!
+        )
+        if det:
+            hits.append(det)
+    assert "HELLO" in hits
+    stats = hello_tracker.get_wrist_velocity_stats()
+    assert stats["peak_speed"] > 0.12
+
+    # 4. Dual-hand ISL metadata recording & malformed input rejection
+    isl_tracker = TemporalGestureTracker(window_size=12, cooldown_seconds=0.5)
+    primary = [(0.3, 0.5, 0.0)] * 21
+    secondary = [(0.7, 0.5, 0.0)] * 21
+    isl_tracker.update(primary, [0.8, 0.9, 0.9, 0.9, 0.9], 0.4, timestamp=1.0, secondary_landmarks=secondary, language="ISL")
+    assert isl_tracker._history[-1].language == "ISL"
+    assert abs(isl_tracker._history[-1].inter_hand_dist - 0.4) < 1e-4
+
+    with pytest.raises(ValueError, match="shape"):
+        isl_tracker.update([(0.5, 0.5, 0.0)] * 10, [0.8, 0.9, 0.9, 0.9, 0.9], 0.4, timestamp=1.1)
+    with pytest.raises(ValueError, match="finger_extensions"):
+        isl_tracker.update(primary, [0.8, 0.9], 0.4, timestamp=1.1)
+
+
+
 
