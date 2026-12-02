@@ -72,3 +72,6 @@ PHRASE_MAP: Dict[str, str] = {
 
 # Interrogative / Question words
 QUESTION_WORDS: Set[str] = {"WHAT", "WHERE", "WHEN", "WHY", "WHO", "HOW", "WHICH"}
+
+# Common noun objects used in SOV clause ordering (ASL/ISL bilingual support)
+NOUN_OBJECTS: Set[str] = {"WATER", "HOME", "HELP"}

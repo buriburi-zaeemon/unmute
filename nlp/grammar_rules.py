@@ -14,6 +14,7 @@ from nlp.vocabulary import (
     PRONOUN_MAP,
     VERB_CONJUGATIONS,
     QUESTION_WORDS,
+    NOUN_OBJECTS,
 )
 
 
@@ -61,7 +62,16 @@ class ASLGrammarEngine:
             else:
                 transformed_words.append(word.lower())
 
-        # 3. Append time marker at end if present
+        # 3. Format opening greeting comma when followed by another token (e.g. HELLO + THANK YOU)
+        if len(clean_words) >= 2 and clean_words[0] in ("HELLO", "NAMASTE") and clean_words[1] in (
+            "THANK YOU",
+            "PLEASE",
+            "HELP",
+            "WATER",
+        ):
+            transformed_words[0] = f"{transformed_words[0]},"
+
+        # 4. Append time marker at end if present
         if found_time_marker and found_time_marker not in transformed_words:
             transformed_words.append(found_time_marker)
 
@@ -99,10 +109,10 @@ class ISLGrammarEngine:
 
         if len(words_to_process) == 3:
             w1, w2, w3 = words_to_process[0], words_to_process[1], words_to_process[2]
-            if w1 in PRONOUN_MAP and w2 in PRONOUN_MAP and w3 in VERB_CONJUGATIONS:
-                # SOV pattern -> SVO (e.g. ["I", "YOU", "HELP"] -> Subject: I, Verb: HELP, Object: YOU)
+            if w1 in PRONOUN_MAP and (w2 in PRONOUN_MAP or w2 in NOUN_OBJECTS) and w3 in VERB_CONJUGATIONS:
+                # SOV pattern -> SVO (e.g. ["I", "YOU", "HELP"] or ["I", "WATER", "WANT"])
                 subject = PRONOUN_MAP[w1]
-                object_word = PRONOUN_MAP[w2]
+                object_word = PRONOUN_MAP[w2] if w2 in PRONOUN_MAP else w2.lower()
                 verb_word = VERB_CONJUGATIONS[w3]["future" if greeting_prefix else "present"]
                 core_sentence = f"{subject} {verb_word} {object_word}"
                 return f"{greeting_prefix} {core_sentence}".strip()

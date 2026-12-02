@@ -86,7 +86,8 @@ package "Sign Recognition Core Engine (sign_engine/)" {
     - 0.8s-0.9s Cooldown Debounce
   end note
 
-  component "Dynamic Sequence LSTM [Track A Trained / Track B Wiring Pending]" as DynamicLSTM <<Model>>
+  component "Dynamic Sequence LSTM (ml/dynamic/dynamic_lstm.py)" as DynamicLSTM <<Model>>
+  component "Dynamic Sequence Recognizer (dynamic_recognizer.py)" as DynRec <<Controller>>
   component "Custom Gesture Trainer (gesture_trainer.py, k-NN)" as CustTrainer <<Trainer>>
   component "Asynchronous Video Processor (video_processor.py)" as VidProc <<Worker>>
 }
@@ -122,7 +123,8 @@ package "Runtime Static ML Inference Layer (ml/inference/)" {
 package "Language & NLP Processing Layer (nlp/)" {
   component "Dual-Language Token Contract (token_schema.py)" as TokenContract <<Contract>>
   component "Token Normalizer & Lexicon (token_normalizer.py)" as TokenNorm <<Module>>
-  component "Structured Sequence Buffer (sequence_buffer.py)" as TokenBuffer <<Buffer>>
+  component "Structured Sequence Buffer (nlp/sequence_buffer.py)" as TokenBuffer <<Buffer>>
+  component "Boundary Sequence Buffer (sign_engine/sequence_buffer.py)" as BoundaryBuf <<Buffer>>
   component "Mock Token Generator Harness (mock_generator.py)" as MockGen <<TestHarness>>
   component "Grammar Rules Engine (grammar_rules.py, vocabulary.py)" as GrammarEng <<Engine>>
   component "Rule-Based Sentence Processor (sentence_processor.py)" as SentenceProc <<Processor>>
@@ -260,15 +262,18 @@ VidProc -[#42A5F5]-> SubExporter : Compiles Timestamped Translation Segments
 MPExtractor -[#26C6DA]-> FeatEng : 21 or 42 3D Landmark Points & Handedness
 FeatEng -[#66BB6A]-> ASLClass : 109-dim Normalized Geometry
 FeatEng -[#9CCC65]-> TempTracker : Real-Time Wrist & Fingertip Trajectories
-FeatEng -[#D4E157]-> DynamicLSTM : Fixed-Length Sequence Vectors [Planned]
+FeatEng -[#D4E157]-> DynRec : Rolling T=30 Sequence Vectors (109/228-dim)
 FeatEng -[#FFA726]-> CustTrainer : 109-dim Vector for k-NN Custom Matching
 FeatEng -[#F57F17]-> StaticPred : 109-dim (ASL) or 228-dim (ISL) Feature Vector
 
 StaticPred -[#FF6F00]-> HystSmoother : Raw Label & Probability Score
 HystSmoother -[#B71C1C]-> FrameRouter : Smoothed Static Label, Stability & Fallback Flag
 ASLClass -[#FF7043]-> FrameRouter : Heuristic Classification & Top-k Candidates
-TempTracker -[#8D6E63]-> FrameRouter : Dynamic Gesture Trigger & Cooldown State
-DynamicLSTM -[#78909C]-> FrameRouter : Sequence Predictions [Planned]
+TempTracker -[#8D6E63]-> DynRec : Cooldown & Heuristic Dynamic Coexistence
+DynRec -[#78909C]-> DynamicLSTM : Runs Inference via DynamicModelLoader
+DynamicLSTM -[#00BCD4]-> DynRec : Softmax Dynamic Probabilities & Confidence
+VidProc -[#7B1FA2]-> DynRec : Bilingual Video Dynamic Sign Classification
+DynRec -[#311B92]-> FrameRouter : Dynamic LSTM Signs & Heuristic Fallback
 CustTrainer -[#EC407A]-> FrameRouter : Custom Gesture Override Match
 
 ' Response & NLP Layer Flow
@@ -284,6 +289,8 @@ TokenNorm -[#81C784]-> TokenBuffer : Pushes Validated Token into Sliding Queue
 TokenBuffer -[#AED581]-> GrammarEng : Supplies Deduplicated Token Sequence
 GrammarEng -[#FFB74D]-> SentenceProc : Applies ASL Topic-Comment / ISL SOV Rules
 InfContract ..[#9575CD]..> TokenContract : Documents Shared JSON/Token Contract
+FrameRouter -[#4CAF50]-> BoundaryBuf : Streams Frame Candidates & Resting Poses
+BoundaryBuf -[#FF9800]-> TokenBuffer : Flushes Boundary-Segmented Tokens to NLP Queue
 FrameRouter -[#00695C]-> TokenBuffer : Syncs Stable Tokens into Session SequenceBuffer
 SeqAPI -[#004D7A]-> TokenBuffer : Inspects or Clears Session SequenceBuffer
 SeqAPI -[#B00020]-> SentenceProc : Processes Raw Token Sequence into Sentence
