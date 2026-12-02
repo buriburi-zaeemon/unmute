@@ -635,6 +635,66 @@ const FALLBACK_SIGN_GUIDE = {
   }
 };
 
+// Dynamic & compound sign inspection metadata (kept separate from the 47-sign parity map)
+const DYNAMIC_COMPOUND_GUIDES = {
+  "HELP": {
+    sign: "HELP",
+    category: "Dynamic Phrase",
+    fallbackCanonicalSign: "THUMBS UP",
+    description: "Dynamic sign: place a thumbs-up fist onto your open non-dominant palm and lift both hands smoothly upward together.",
+    tips: "Dynamic LSTM & dual-hand cue: keep the thumbs-up crisp while raising both palms toward chest height.",
+    keypoints: [
+      { finger: "Thumb", state: "Extended upright on closed fist" },
+      { finger: "Index", state: "Curled into fist (lifted upward)" },
+      { finger: "Middle", state: "Curled into fist (lifted upward)" },
+      { finger: "Ring", state: "Curled into fist (lifted upward)" },
+      { finger: "Pinky", state: "Curled into fist (lifted upward)" }
+    ]
+  },
+  "WATER": {
+    sign: "WATER",
+    category: "Dynamic Phrase",
+    fallbackCanonicalSign: "W",
+    description: "Dynamic sign: form a 'W' handshape with index, middle, and ring fingers spread and tap the index side lightly against the chin twice.",
+    tips: "Dynamic motion: maintain the 3-finger 'W' spread while pulsing twice near the chin.",
+    keypoints: [
+      { finger: "Thumb", state: "Clamping bent pinky inward" },
+      { finger: "Index", state: "Straight upright (taps near chin)" },
+      { finger: "Middle", state: "Straight upright spread apart" },
+      { finger: "Ring", state: "Straight upright spread apart" },
+      { finger: "Pinky", state: "Curled down beneath thumb" }
+    ]
+  },
+  "NAMASTE": {
+    sign: "NAMASTE",
+    category: "Dynamic Greeting (ISL)",
+    fallbackCanonicalSign: "B",
+    description: "Bimanual greeting: press both flat open palms together in front of the chest with fingers pointing upward and bow slightly forward.",
+    tips: "Bimanual ISL gesture: keep both flat palms aligned vertically in view of the camera.",
+    keypoints: [
+      { finger: "Thumb", state: "Resting along index edge" },
+      { finger: "Index", state: "Flat upright (palms together)" },
+      { finger: "Middle", state: "Flat upright (palms together)" },
+      { finger: "Ring", state: "Flat upright (palms together)" },
+      { finger: "Pinky", state: "Flat upright (palms together)" }
+    ]
+  },
+  "WHAT": {
+    sign: "WHAT",
+    category: "Dynamic Question",
+    fallbackCanonicalSign: "5",
+    description: "Dynamic question sign: hold open flat palms facing upward at waist level and shake them gently side to side.",
+    tips: "Dynamic motion: keep all five fingers relaxed and open while oscillating wrists laterally.",
+    keypoints: [
+      { finger: "Thumb", state: "Relaxed outward (palm up)" },
+      { finger: "Index", state: "Open extended (lateral shake)" },
+      { finger: "Middle", state: "Open extended (lateral shake)" },
+      { finger: "Ring", state: "Open extended (lateral shake)" },
+      { finger: "Pinky", state: "Open extended (lateral shake)" }
+    ]
+  }
+};
+
 // ================= 3D CANONICAL LANDMARK GENERATOR =================
 // Produces full 3D coordinates [x, y, z] for canonical ASL handshapes
 function getCanonicalLandmarks(sign) {
@@ -1613,6 +1673,9 @@ class UnmuteApp {
 
     // Active Render State
     this.latestLandmarks = null;
+    this.secondaryLandmarks = null;
+    this.fingerTrailHistory = [];
+    this.lastDynamicPrediction = null;
     this.hasHands = false;
 
     // Practice Studio State
@@ -2231,6 +2294,9 @@ class UnmuteApp {
     if (!data.has_hands) {
       this.hasHands = false;
       this.latestLandmarks = null;
+      this.secondaryLandmarks = null;
+      this.fingerTrailHistory = [];
+      this.lastDynamicPrediction = null;
       if (this.hudHand) this.hudHand.textContent = "None";
       this.floatingBadge.style.display = "none";
       this.activeLetterBadge.textContent = "_";
@@ -2253,7 +2319,30 @@ class UnmuteApp {
     this.handDisappearedTime = null;
     this.hasHands = true;
     this.latestLandmarks = data.landmarks || null;
-    if (this.hudHand) this.hudHand.textContent = data.handedness || "Right";
+    this.secondaryLandmarks = (Array.isArray(data.secondary_landmarks) && data.secondary_landmarks.length >= 21)
+      ? data.secondary_landmarks
+      : null;
+    this.lastDynamicPrediction = data.dynamic_prediction || null;
+
+    if (Array.isArray(this.latestLandmarks) && this.latestLandmarks.length >= 21) {
+      const tipIndices = [4, 8, 12, 16, 20];
+      this.fingerTrailHistory.push({
+        primary: tipIndices.map((idx) => (this.latestLandmarks[idx] ? [this.latestLandmarks[idx][0], this.latestLandmarks[idx][1]] : null)),
+        secondary: this.secondaryLandmarks
+          ? tipIndices.map((idx) => (this.secondaryLandmarks[idx] ? [this.secondaryLandmarks[idx][0], this.secondaryLandmarks[idx][1]] : null))
+          : null,
+      });
+      if (this.fingerTrailHistory.length > 16) {
+        this.fingerTrailHistory.shift();
+      }
+    }
+
+    if (this.hudHand) {
+      const handsCount = Number(data.hands_count || (this.secondaryLandmarks ? 2 : 1));
+      this.hudHand.textContent = handsCount > 1
+        ? `${data.handedness || "Right"} (2 Hands)`
+        : (data.handedness || "Right");
+    }
 
     const sign = data.predicted_sign;
     const conf = data.confidence || 0.0;
@@ -2288,7 +2377,7 @@ class UnmuteApp {
       if (this.hasCommittedInCurrentHandPresence) {
         if (timeSinceLastCommit < 2000 && isStable && sign !== this.lastCommittedSignName) {
           const isPrevSingleLetter = (this.lastCommittedSignName && this.lastCommittedSignName.length === 1);
-          const isTargetStrongPhrase = (signType === "phrase" && conf >= 0.85);
+          const isTargetStrongPhrase = ((signType === "phrase" || signType === "dynamic") && conf >= 0.80);
 
           if (isPrevSingleLetter && isTargetStrongPhrase) {
             this.replaceLastCommittedWord(sign, conf, signType);
@@ -2310,24 +2399,63 @@ class UnmuteApp {
     }
   }
 
-  drawLandmarks() {
-    if (this.video && this.video.videoWidth && this.video.videoHeight) {
-      if (this.canvas.width !== this.video.videoWidth || this.canvas.height !== this.video.videoHeight) {
-        this.canvas.width = this.video.videoWidth;
-        this.canvas.height = this.video.videoHeight;
-      }
-    }
-    this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    if (this.toggleSkeleton && !this.toggleSkeleton.checked) return;
-    if (!this.latestLandmarks) return;
+  _drawFingerTrails(w, h) {
+    if (!Array.isArray(this.fingerTrailHistory) || this.fingerTrailHistory.length < 2) return;
+    const trailColors = [
+      FINGER_COLORS.thumb,
+      FINGER_COLORS.index,
+      FINGER_COLORS.middle,
+      FINGER_COLORS.ring,
+      FINGER_COLORS.pinky,
+    ];
+    const totalSteps = this.fingerTrailHistory.length;
 
-    const w = this.canvas.width;
-    const h = this.canvas.height;
-    const lms = this.latestLandmarks;
+    const drawTrailSet = (key, dashed) => {
+      this.ctx.save();
+      this.ctx.lineCap = "round";
+      if (dashed) this.ctx.setLineDash([4, 3]);
+      for (let fIdx = 0; fIdx < 5; fIdx++) {
+        this.ctx.strokeStyle = trailColors[fIdx];
+        for (let i = 1; i < totalSteps; i++) {
+          const prevSet = this.fingerTrailHistory[i - 1][key];
+          const currSet = this.fingerTrailHistory[i][key];
+          const p0 = prevSet && prevSet[fIdx];
+          const p1 = currSet && currSet[fIdx];
+          if (!p0 || !p1) continue;
+          const progress = i / (totalSteps - 1);
+          this.ctx.globalAlpha = 0.14 + progress * 0.71;
+          this.ctx.lineWidth = (dashed ? 1.2 : 1.5) + progress * 2.0;
+          this.ctx.beginPath();
+          this.ctx.moveTo(p0[0] * w, p0[1] * h);
+          this.ctx.lineTo(p1[0] * w, p1[1] * h);
+          this.ctx.stroke();
+        }
+      }
+      this.ctx.restore();
+    };
+
+    drawTrailSet("primary", false);
+    if (this.secondaryLandmarks) {
+      drawTrailSet("secondary", true);
+    }
+  }
+
+  _drawHandSkeleton(lms, w, h, options = {}) {
+    if (!Array.isArray(lms) || lms.length < 21) return;
+    const strokeStyle = options.strokeStyle || "rgba(0, 240, 255, 0.9)";
+    const shadowColor = options.shadowColor || "#00f0ff";
+    const jointColor = options.jointColor || "#00f0ff";
+    const tipIndexToColor = {
+      4: FINGER_COLORS.thumb,
+      8: FINGER_COLORS.index,
+      12: FINGER_COLORS.middle,
+      16: FINGER_COLORS.ring,
+      20: FINGER_COLORS.pinky,
+    };
 
     this.ctx.lineWidth = 3.5;
-    this.ctx.strokeStyle = "rgba(0, 240, 255, 0.9)";
-    this.ctx.shadowColor = "#00f0ff";
+    this.ctx.strokeStyle = strokeStyle;
+    this.ctx.shadowColor = shadowColor;
     this.ctx.shadowBlur = 8;
 
     for (const [startIdx, endIdx] of HAND_CONNECTIONS) {
@@ -2347,19 +2475,47 @@ class UnmuteApp {
       const y = lm[1] * h;
 
       this.ctx.beginPath();
-      if ([4, 8, 12, 16, 20].includes(idx)) {
-        this.ctx.fillStyle = "#f72585";
+      if (tipIndexToColor[idx]) {
+        this.ctx.fillStyle = tipIndexToColor[idx];
         this.ctx.arc(x, y, 6.5, 0, 2 * Math.PI);
         this.ctx.fill();
         this.ctx.lineWidth = 2;
         this.ctx.strokeStyle = "#ffffff";
         this.ctx.stroke();
       } else {
-        this.ctx.fillStyle = "#00f0ff";
+        this.ctx.fillStyle = jointColor;
         this.ctx.arc(x, y, 4, 0, 2 * Math.PI);
         this.ctx.fill();
       }
     });
+  }
+
+  drawLandmarks() {
+    if (this.video && this.video.videoWidth && this.video.videoHeight) {
+      if (this.canvas.width !== this.video.videoWidth || this.canvas.height !== this.video.videoHeight) {
+        this.canvas.width = this.video.videoWidth;
+        this.canvas.height = this.video.videoHeight;
+      }
+    }
+    this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    if (this.toggleSkeleton && !this.toggleSkeleton.checked) return;
+    if (!this.latestLandmarks) return;
+
+    const w = this.canvas.width;
+    const h = this.canvas.height;
+    this._drawFingerTrails(w, h);
+    this._drawHandSkeleton(this.latestLandmarks, w, h, {
+      strokeStyle: "rgba(0, 240, 255, 0.9)",
+      shadowColor: "#00f0ff",
+      jointColor: "#00f0ff",
+    });
+    if (this.secondaryLandmarks) {
+      this._drawHandSkeleton(this.secondaryLandmarks, w, h, {
+        strokeStyle: "rgba(155, 93, 229, 0.88)",
+        shadowColor: "#9b5de5",
+        jointColor: "#9b5de5",
+      });
+    }
   }
 
   renderConfidenceList(predictions) {
@@ -3724,6 +3880,7 @@ class UnmuteApp {
     if (!this.inspectorModal) return;
 
     let sign = "";
+    let canonicalRenderSign = "A";
     let category = "Alphabet";
     let description = "";
     let tips = "";
@@ -3733,21 +3890,48 @@ class UnmuteApp {
       sign = itemOrSign.toUpperCase().trim();
       const fromDict = (this.dictionaryData || []).find(d => d.sign === sign);
       const fromFallback = FALLBACK_SIGN_GUIDE[sign];
+      const fromDynamic = (typeof DYNAMIC_COMPOUND_GUIDES !== "undefined") ? DYNAMIC_COMPOUND_GUIDES[sign] : null;
 
-      category = (fromDict && fromDict.category) || (fromFallback && fromFallback.category) || (sign.length === 1 ? "Alphabet" : "Phrase");
-      description = (fromDict && fromDict.description) || (fromFallback && fromFallback.description) || `Standard ASL sign formation for '${sign}'.`;
-      tips = (fromDict && fromDict.tips) || (fromFallback && fromFallback.tips) || "Practice steady hand placement in front of the camera.";
-      keypoints = fromFallback ? fromFallback.keypoints : null;
+      if (fromDict || fromFallback) {
+        canonicalRenderSign = sign;
+        category = (fromDict && fromDict.category) || (fromFallback && fromFallback.category) || (sign.length === 1 ? "Alphabet" : "Phrase");
+        description = (fromDict && fromDict.description) || (fromFallback && fromFallback.description) || `Standard ASL sign formation for '${sign}'.`;
+        tips = (fromDict && fromDict.tips) || (fromFallback && fromFallback.tips) || "Practice steady hand placement in front of the camera.";
+        keypoints = fromFallback ? fromFallback.keypoints : null;
+      } else if (fromDynamic) {
+        canonicalRenderSign = fromDynamic.fallbackCanonicalSign || "HELLO";
+        category = fromDynamic.category || "Dynamic Phrase";
+        description = fromDynamic.description;
+        tips = fromDynamic.tips;
+        keypoints = fromDynamic.keypoints || null;
+      } else if (sign.includes(" ")) {
+        const parts = sign.split(/\s+/).filter(Boolean);
+        const leadPart = parts.find(p => FALLBACK_SIGN_GUIDE[p] || (typeof DYNAMIC_COMPOUND_GUIDES !== "undefined" && DYNAMIC_COMPOUND_GUIDES[p])) || parts[0];
+        const leadDyn = (typeof DYNAMIC_COMPOUND_GUIDES !== "undefined") ? DYNAMIC_COMPOUND_GUIDES[leadPart] : null;
+        const leadStatic = FALLBACK_SIGN_GUIDE[leadPart];
+        canonicalRenderSign = (leadDyn && leadDyn.fallbackCanonicalSign) || (leadStatic ? leadPart : "HELLO");
+        category = "Compound Sequence";
+        description = `Compound sequence (${parts.join(" + ")}): ${((leadDyn && leadDyn.description) || (leadStatic && leadStatic.description) || "Sign each token sequentially with a clear pause.")}`;
+        tips = "Transition smoothly between component signs and hold briefly at phrase boundaries.";
+        keypoints = (leadDyn && leadDyn.keypoints) || (leadStatic && leadStatic.keypoints) || null;
+      } else {
+        canonicalRenderSign = sign || "A";
+        category = sign.length === 1 ? "Alphabet" : "Phrase";
+        description = `Standard sign formation for '${sign}'.`;
+        tips = "Practice steady hand placement in front of the camera.";
+      }
     } else if (itemOrSign && typeof itemOrSign === "object") {
       sign = (itemOrSign.sign || "").toUpperCase().trim();
       const fromFallback = FALLBACK_SIGN_GUIDE[sign];
-      category = itemOrSign.category || (fromFallback && fromFallback.category) || "Alphabet";
-      description = itemOrSign.description || (fromFallback && fromFallback.description) || "";
-      tips = itemOrSign.tips || (fromFallback && fromFallback.tips) || "";
-      keypoints = fromFallback ? fromFallback.keypoints : null;
+      const fromDynamic = (typeof DYNAMIC_COMPOUND_GUIDES !== "undefined") ? DYNAMIC_COMPOUND_GUIDES[sign] : null;
+      canonicalRenderSign = fromFallback ? sign : ((fromDynamic && fromDynamic.fallbackCanonicalSign) || sign || "A");
+      category = itemOrSign.category || (fromFallback && fromFallback.category) || (fromDynamic && fromDynamic.category) || "Alphabet";
+      description = itemOrSign.description || (fromFallback && fromFallback.description) || (fromDynamic && fromDynamic.description) || "";
+      tips = itemOrSign.tips || (fromFallback && fromFallback.tips) || (fromDynamic && fromDynamic.tips) || "";
+      keypoints = (fromFallback && fromFallback.keypoints) || (fromDynamic && fromDynamic.keypoints) || null;
     }
 
-    this.activeInspectedSign = sign;
+    this.activeInspectedSign = canonicalRenderSign;
 
     if (this.modalSignTitle) {
       this.modalSignTitle.textContent = sign.length === 1 ? `Letter '${sign}'` : `Sign: ${sign}`;
