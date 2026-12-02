@@ -1,0 +1,251 @@
+{
+  "metadata": {
+    "timestamp_utc": "2026-12-02T16:50:25.580027+00:00",
+    "seed": 42,
+    "total_scenarios": 14,
+    "controlled_vocabulary_scope": true
+  },
+  "provenance_and_limits": "Evaluates deterministic NLP rule transformation fidelity across curated ASL Topic-Comment and ISL SOV controlled-vocabulary token sequences (clean, noisy, and REST API). Does not claim open-ended unconstrained sign-language machine translation.",
+  "summary": {
+    "overall": {
+      "count": 14,
+      "exact_match_rate": 1.0,
+      "noise_invariance_rate": 1.0,
+      "concept_preservation_rate": 1.0,
+      "hallucination_rate": 0.0
+    },
+    "ASL": {
+      "count": 8,
+      "exact_match_rate": 1.0,
+      "noise_invariance_rate": 1.0,
+      "concept_preservation_rate": 1.0,
+      "hallucination_rate": 0.0
+    },
+    "ISL": {
+      "count": 6,
+      "exact_match_rate": 1.0,
+      "noise_invariance_rate": 1.0,
+      "concept_preservation_rate": 1.0,
+      "hallucination_rate": 0.0
+    },
+    "noisy_generator_smoke_passed": true,
+    "out_of_scope_hallucination_detected": false
+  },
+  "noisy_generator_smoke": {
+    "asl_stream_sentence": "I went home yesterday.",
+    "isl_stream_sentence": "Namaste, I will help you.",
+    "asl_matches": true,
+    "isl_matches": true
+  },
+  "out_of_scope_boundary_checks": {
+    "cases": [
+      {
+        "language": "ASL",
+        "input_tokens": [
+          "YESTERDAY",
+          "CAT",
+          "SLEEP"
+        ],
+        "output_sentence": "Cat sleep yesterday.",
+        "all_output_words_from_source": true,
+        "note": "Unknown lexicon tokens pass through deterministically without hallucination."
+      },
+      {
+        "language": "ISL",
+        "input_tokens": [
+          "WHAT",
+          "HOME",
+          "WATER"
+        ],
+        "output_sentence": "What home water?",
+        "all_output_words_from_source": true,
+        "note": "Multi-noun ISL sequence preserves words without crash."
+      }
+    ],
+    "hallucination_detected": false
+  },
+  "scenarios": [
+    {
+      "name": "past_tense_commute",
+      "language": "ASL",
+      "category": "mock_scenario",
+      "expected_sentence": "I went home yesterday.",
+      "clean_output": "I went home yesterday.",
+      "noisy_output": "I went home yesterday.",
+      "api_output": "I went home yesterday.",
+      "exact_match": true,
+      "noise_invariant": true,
+      "concept_preserved": true,
+      "hallucination_free": true
+    },
+    {
+      "name": "future_tense_help",
+      "language": "ASL",
+      "category": "mock_scenario",
+      "expected_sentence": "I will help you tomorrow.",
+      "clean_output": "I will help you tomorrow.",
+      "noisy_output": "I will help you tomorrow.",
+      "api_output": "I will help you tomorrow.",
+      "exact_match": true,
+      "noise_invariant": true,
+      "concept_preserved": true,
+      "hallucination_free": true
+    },
+    {
+      "name": "question_location",
+      "language": "ASL",
+      "category": "mock_scenario",
+      "expected_sentence": "Where you go?",
+      "clean_output": "Where you go?",
+      "noisy_output": "Where you go?",
+      "api_output": "Where you go?",
+      "exact_match": true,
+      "noise_invariant": true,
+      "concept_preserved": true,
+      "hallucination_free": true
+    },
+    {
+      "name": "greeting_and_affection",
+      "language": "ASL",
+      "category": "mock_scenario",
+      "expected_sentence": "Hello.",
+      "clean_output": "Hello.",
+      "noisy_output": "Hello.",
+      "api_output": "Hello.",
+      "exact_match": true,
+      "noise_invariant": true,
+      "concept_preserved": true,
+      "hallucination_free": true
+    },
+    {
+      "name": "static_phrase_ily",
+      "language": "ASL",
+      "category": "mock_scenario",
+      "expected_sentence": "I love you.",
+      "clean_output": "I love you.",
+      "noisy_output": "I love you.",
+      "api_output": "I love you.",
+      "exact_match": true,
+      "noise_invariant": true,
+      "concept_preserved": true,
+      "hallucination_free": true
+    },
+    {
+      "name": "namaste_sov_help",
+      "language": "ISL",
+      "category": "mock_scenario",
+      "expected_sentence": "Namaste, I will help you.",
+      "clean_output": "Namaste, I will help you.",
+      "noisy_output": "Namaste, I will help you.",
+      "api_output": "Namaste, I will help you.",
+      "exact_match": true,
+      "noise_invariant": true,
+      "concept_preserved": true,
+      "hallucination_free": true
+    },
+    {
+      "name": "sov_direct_help",
+      "language": "ISL",
+      "category": "mock_scenario",
+      "expected_sentence": "I help you.",
+      "clean_output": "I help you.",
+      "noisy_output": "I help you.",
+      "api_output": "I help you.",
+      "exact_match": true,
+      "noise_invariant": true,
+      "concept_preserved": true,
+      "hallucination_free": true
+    },
+    {
+      "name": "isl_thank_you",
+      "language": "ISL",
+      "category": "mock_scenario",
+      "expected_sentence": "Thank you.",
+      "clean_output": "Thank you.",
+      "noisy_output": "Thank you.",
+      "api_output": "Thank you.",
+      "exact_match": true,
+      "noise_invariant": true,
+      "concept_preserved": true,
+      "hallucination_free": true
+    },
+    {
+      "name": "isl_question_who",
+      "language": "ISL",
+      "category": "mock_scenario",
+      "expected_sentence": "Who you?",
+      "clean_output": "Who you?",
+      "noisy_output": "Who you?",
+      "api_output": "Who you?",
+      "exact_match": true,
+      "noise_invariant": true,
+      "concept_preserved": true,
+      "hallucination_free": true
+    },
+    {
+      "name": "asl_dynamic_compound_greeting",
+      "language": "ASL",
+      "category": "dynamic_compound_extension",
+      "expected_sentence": "Hello, thank you.",
+      "clean_output": "Hello, thank you.",
+      "noisy_output": "Hello, thank you.",
+      "api_output": "Hello, thank you.",
+      "exact_match": true,
+      "noise_invariant": true,
+      "concept_preserved": true,
+      "hallucination_free": true
+    },
+    {
+      "name": "asl_dynamic_please_help",
+      "language": "ASL",
+      "category": "dynamic_compound_extension",
+      "expected_sentence": "Please help.",
+      "clean_output": "Please help.",
+      "noisy_output": "Please help.",
+      "api_output": "Please help.",
+      "exact_match": true,
+      "noise_invariant": true,
+      "concept_preserved": true,
+      "hallucination_free": true
+    },
+    {
+      "name": "asl_dynamic_water_want",
+      "language": "ASL",
+      "category": "dynamic_compound_extension",
+      "expected_sentence": "I want water.",
+      "clean_output": "I want water.",
+      "noisy_output": "I want water.",
+      "api_output": "I want water.",
+      "exact_match": true,
+      "noise_invariant": true,
+      "concept_preserved": true,
+      "hallucination_free": true
+    },
+    {
+      "name": "isl_sov_water_want",
+      "language": "ISL",
+      "category": "dynamic_compound_extension",
+      "expected_sentence": "I want water.",
+      "clean_output": "I want water.",
+      "noisy_output": "I want water.",
+      "api_output": "I want water.",
+      "exact_match": true,
+      "noise_invariant": true,
+      "concept_preserved": true,
+      "hallucination_free": true
+    },
+    {
+      "name": "isl_greeting_sov_water_need",
+      "language": "ISL",
+      "category": "dynamic_compound_extension",
+      "expected_sentence": "Namaste, I will need water.",
+      "clean_output": "Namaste, I will need water.",
+      "noisy_output": "Namaste, I will need water.",
+      "api_output": "Namaste, I will need water.",
+      "exact_match": true,
+      "noise_invariant": true,
+      "concept_preserved": true,
+      "hallucination_free": true
+    }
+  ]
+}
