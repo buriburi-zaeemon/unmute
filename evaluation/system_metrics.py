@@ -111,6 +111,40 @@ def get_process_rss_mb() -> Optional[float]:
     return None
 
 
+def compute_latency_summary(
+    stage: str,
+    samples_ms: List[float],
+    warmup: int = 0,
+    peak_traced_kb: float = 0.0,
+    budget_ms: float = DEFAULT_BUDGET_MS,
+) -> LatencySummary:
+    """Compute latency percentiles, estimated max FPS, and budget compliance from timing samples."""
+    if not samples_ms:
+        raise ValueError("samples_ms must be non-empty")
+
+    arr = np.asarray(samples_ms, dtype=np.float64)
+    mean_ms = float(np.mean(arr))
+    p50_ms = float(np.percentile(arr, 50))
+    p95_ms = float(np.percentile(arr, 95))
+    p99_ms = float(np.percentile(arr, 99))
+    max_ms = float(np.max(arr))
+
+    return LatencySummary(
+        stage=stage,
+        iterations=len(samples_ms),
+        warmup=warmup,
+        mean_ms=round(mean_ms, 4),
+        p50_ms=round(p50_ms, 4),
+        p95_ms=round(p95_ms, 4),
+        p99_ms=round(p99_ms, 4),
+        max_ms=round(max_ms, 4),
+        estimated_max_fps=int(1000.0 / mean_ms) if mean_ms > 0.0 else 0,
+        peak_traced_kb=round(max(0.0, float(peak_traced_kb)), 3),
+        within_budget=(p95_ms <= budget_ms),
+        budget_ms=budget_ms,
+    )
+
+
 def _profile_callable(
     stage: str,
     fn: Callable[[int], Any],
@@ -147,28 +181,15 @@ def _profile_callable(
         if started_here:
             tracemalloc.stop()
 
-    arr = np.asarray(samples_ms, dtype=np.float64)
-    mean_ms = float(np.mean(arr))
-    p50_ms = float(np.percentile(arr, 50))
-    p95_ms = float(np.percentile(arr, 95))
-    p99_ms = float(np.percentile(arr, 99))
-    max_ms = float(np.max(arr))
     effective_peak_kb = max(0.0, float(peak_bytes - min(peak_before, peak_bytes)) / 1024.0)
     if effective_peak_kb == 0.0 and peak_bytes > 0:
         effective_peak_kb = float(peak_bytes) / 1024.0
 
-    return LatencySummary(
+    return compute_latency_summary(
         stage=stage,
-        iterations=iterations,
+        samples_ms=samples_ms,
         warmup=warmup,
-        mean_ms=round(mean_ms, 4),
-        p50_ms=round(p50_ms, 4),
-        p95_ms=round(p95_ms, 4),
-        p99_ms=round(p99_ms, 4),
-        max_ms=round(max_ms, 4),
-        estimated_max_fps=int(1000.0 / mean_ms) if mean_ms > 0.0 else 0,
-        peak_traced_kb=round(effective_peak_kb, 3),
-        within_budget=(p95_ms <= budget_ms),
+        peak_traced_kb=effective_peak_kb,
         budget_ms=budget_ms,
     )
 

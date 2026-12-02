@@ -13,12 +13,20 @@ _SYSTEM_METRICS_EXPORTS = (
     "SystemMetricsCollector",
     "collect_system_metrics",
 )
+_WS_BENCHMARK_EXPORTS = (
+    "audit_threejs_tab_lifecycle",
+    "benchmark_websocket_port_8505",
+    "run_ws_and_3d_benchmark",
+)
 
-__all__ = list(_SYSTEM_METRICS_EXPORTS)
+__all__ = list(_SYSTEM_METRICS_EXPORTS) + list(_WS_BENCHMARK_EXPORTS)
 
 
 def __getattr__(name: str) -> Any:
     if name in _SYSTEM_METRICS_EXPORTS:
         module = import_module(".system_metrics", __name__)
+        return getattr(module, name)
+    if name in _WS_BENCHMARK_EXPORTS:
+        module = import_module(".ws_benchmark", __name__)
         return getattr(module, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

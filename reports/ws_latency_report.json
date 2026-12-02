@@ -1,0 +1,80 @@
+{
+  "metadata": {
+    "timestamp_utc": "2026-12-02T16:38:32.510633+00:00",
+    "port": 8505,
+    "ws_url": "ws://127.0.0.1:8505/ws/live-stream",
+    "transport": "uvicorn+websockets",
+    "sla_ms": 30.0,
+    "target_20ms": 20.0,
+    "iterations": 60,
+    "warmup": 35
+  },
+  "websocket_benchmarks": {
+    "asl_unimanual_ws": {
+      "stage": "asl_unimanual_ws",
+      "iterations": 60,
+      "warmup": 35,
+      "mean_ms": 5.3132,
+      "p50_ms": 5.3103,
+      "p95_ms": 5.9492,
+      "p99_ms": 7.0731,
+      "max_ms": 8.6218,
+      "estimated_max_fps": 188,
+      "peak_traced_kb": 0.0,
+      "within_budget": true,
+      "budget_ms": 30.0,
+      "within_20ms_target": true,
+      "within_30ms_sla": true
+    },
+    "isl_bimanual_ws": {
+      "stage": "isl_bimanual_ws",
+      "iterations": 60,
+      "warmup": 35,
+      "mean_ms": 5.9499,
+      "p50_ms": 5.795,
+      "p95_ms": 7.1795,
+      "p99_ms": 8.7083,
+      "max_ms": 8.988,
+      "estimated_max_fps": 168,
+      "peak_traced_kb": 0.0,
+      "within_budget": true,
+      "budget_ms": 30.0,
+      "within_20ms_target": true,
+      "within_30ms_sla": true
+    },
+    "raw_mediapipe_blank_ws": {
+      "stage": "raw_mediapipe_blank_ws",
+      "iterations": 25,
+      "warmup": 5,
+      "mean_ms": 11.3813,
+      "p50_ms": 11.248,
+      "p95_ms": 12.1095,
+      "p99_ms": 12.7334,
+      "max_ms": 12.9264,
+      "estimated_max_fps": 87,
+      "peak_traced_kb": 0.0,
+      "within_budget": true,
+      "budget_ms": 30.0,
+      "within_20ms_target": true,
+      "within_30ms_sla": true
+    }
+  },
+  "asl_vs_isl_comparison": {
+    "asl_mean_ms": 5.3132,
+    "asl_p95_ms": 5.9492,
+    "asl_fps": 188,
+    "isl_mean_ms": 5.9499,
+    "isl_p95_ms": 7.1795,
+    "isl_fps": 168,
+    "bimanual_p95_delta_ms": 1.2303,
+    "all_inference_within_30ms_sla": true,
+    "all_within_30ms_sla": true
+  },
+  "frontend_webgl_audit": {
+    "verified": true,
+    "tab_switch_cycles": 10,
+    "renderer_instances_created": 2,
+    "active_raf_after_dispose": 0,
+    "leaks_detected": false
+  }
+}
