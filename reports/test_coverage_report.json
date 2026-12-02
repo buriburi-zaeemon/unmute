@@ -1,0 +1,389 @@
+{
+  "metadata": {
+    "timestamp_utc": "2026-12-02T17:15:21.661347+00:00",
+    "python_version": "3.11.9",
+    "coverage_method": "stdlib trace.Trace + co_lines() (path-scoped + threading)",
+    "tracked_packages": [
+      "backend",
+      "sign_engine",
+      "nlp",
+      "evaluation",
+      "ml"
+    ]
+  },
+  "pytest_markers": {
+    "unit": {
+      "passed": 62,
+      "failed": 0,
+      "deselected": 88,
+      "duration_s": 7.43
+    },
+    "integration": {
+      "passed": 41,
+      "failed": 0,
+      "deselected": 109,
+      "duration_s": 16.36
+    },
+    "model_eval": {
+      "passed": 47,
+      "failed": 0,
+      "deselected": 103,
+      "duration_s": 20.38
+    }
+  },
+  "traced_full_run": {
+    "passed": 149,
+    "failed": 0,
+    "deselected": 1,
+    "duration_s": 48.95,
+    "note": "Deselected test_coverage_collector_helpers_and_reports during traced collection run; full suite verified separately with pytest tests/ -v."
+  },
+  "coverage": {
+    "overall": {
+      "files": 51,
+      "executable_lines": 8054,
+      "executed_lines": 6728,
+      "coverage_pct": 83.54
+    },
+    "packages": {
+      "backend": {
+        "files": 2,
+        "executable_lines": 851,
+        "executed_lines": 777,
+        "coverage_pct": 91.3
+      },
+      "sign_engine": {
+        "files": 9,
+        "executable_lines": 2034,
+        "executed_lines": 1789,
+        "coverage_pct": 87.95
+      },
+      "nlp": {
+        "files": 8,
+        "executable_lines": 606,
+        "executed_lines": 581,
+        "coverage_pct": 95.87
+      },
+      "evaluation": {
+        "files": 7,
+        "executable_lines": 1608,
+        "executed_lines": 1254,
+        "coverage_pct": 77.99
+      },
+      "ml": {
+        "files": 25,
+        "executable_lines": 2955,
+        "executed_lines": 2327,
+        "coverage_pct": 78.75
+      }
+    },
+    "files": [
+      {
+        "file": "backend/__init__.py",
+        "executable_lines": 1,
+        "executed_lines": 1,
+        "coverage_pct": 100.0
+      },
+      {
+        "file": "backend/main.py",
+        "executable_lines": 850,
+        "executed_lines": 776,
+        "coverage_pct": 91.29
+      },
+      {
+        "file": "evaluation/__init__.py",
+        "executable_lines": 34,
+        "executed_lines": 15,
+        "coverage_pct": 44.12
+      },
+      {
+        "file": "evaluation/coverage_report.py",
+        "executable_lines": 206,
+        "executed_lines": 0,
+        "coverage_pct": 0.0
+      },
+      {
+        "file": "evaluation/release_validation.py",
+        "executable_lines": 216,
+        "executed_lines": 201,
+        "coverage_pct": 93.06
+      },
+      {
+        "file": "evaluation/robustness_suite.py",
+        "executable_lines": 255,
+        "executed_lines": 233,
+        "coverage_pct": 91.37
+      },
+      {
+        "file": "evaluation/semantic_fidelity.py",
+        "executable_lines": 237,
+        "executed_lines": 223,
+        "coverage_pct": 94.09
+      },
+      {
+        "file": "evaluation/system_metrics.py",
+        "executable_lines": 432,
+        "executed_lines": 390,
+        "coverage_pct": 90.28
+      },
+      {
+        "file": "evaluation/ws_benchmark.py",
+        "executable_lines": 228,
+        "executed_lines": 192,
+        "coverage_pct": 84.21
+      },
+      {
+        "file": "ml/__init__.py",
+        "executable_lines": 1,
+        "executed_lines": 1,
+        "coverage_pct": 100.0
+      },
+      {
+        "file": "ml/data/__init__.py",
+        "executable_lines": 5,
+        "executed_lines": 5,
+        "coverage_pct": 100.0
+      },
+      {
+        "file": "ml/data/augmentations.py",
+        "executable_lines": 46,
+        "executed_lines": 45,
+        "coverage_pct": 97.83
+      },
+      {
+        "file": "ml/data/dataset.py",
+        "executable_lines": 109,
+        "executed_lines": 96,
+        "coverage_pct": 88.07
+      },
+      {
+        "file": "ml/data/labels.py",
+        "executable_lines": 96,
+        "executed_lines": 77,
+        "coverage_pct": 80.21
+      },
+      {
+        "file": "ml/data/prepare_dataset.py",
+        "executable_lines": 138,
+        "executed_lines": 124,
+        "coverage_pct": 89.86
+      },
+      {
+        "file": "ml/dynamic/__init__.py",
+        "executable_lines": 5,
+        "executed_lines": 5,
+        "coverage_pct": 100.0
+      },
+      {
+        "file": "ml/dynamic/dataset.py",
+        "executable_lines": 52,
+        "executed_lines": 51,
+        "coverage_pct": 98.08
+      },
+      {
+        "file": "ml/dynamic/dynamic_lstm.py",
+        "executable_lines": 115,
+        "executed_lines": 112,
+        "coverage_pct": 97.39
+      },
+      {
+        "file": "ml/dynamic/evaluate_dynamic.py",
+        "executable_lines": 174,
+        "executed_lines": 147,
+        "coverage_pct": 84.48
+      },
+      {
+        "file": "ml/dynamic/prepare_dynamic_dataset.py",
+        "executable_lines": 428,
+        "executed_lines": 295,
+        "coverage_pct": 68.93
+      },
+      {
+        "file": "ml/dynamic/sequence_preparation.py",
+        "executable_lines": 224,
+        "executed_lines": 200,
+        "coverage_pct": 89.29
+      },
+      {
+        "file": "ml/dynamic/train_dynamic.py",
+        "executable_lines": 179,
+        "executed_lines": 145,
+        "coverage_pct": 81.01
+      },
+      {
+        "file": "ml/evaluation/__init__.py",
+        "executable_lines": 3,
+        "executed_lines": 3,
+        "coverage_pct": 100.0
+      },
+      {
+        "file": "ml/evaluation/evaluate_static.py",
+        "executable_lines": 164,
+        "executed_lines": 108,
+        "coverage_pct": 65.85
+      },
+      {
+        "file": "ml/evaluation/integration_benchmark.py",
+        "executable_lines": 229,
+        "executed_lines": 204,
+        "coverage_pct": 89.08
+      },
+      {
+        "file": "ml/evaluation/robustness_test.py",
+        "executable_lines": 144,
+        "executed_lines": 73,
+        "coverage_pct": 50.69
+      },
+      {
+        "file": "ml/inference/__init__.py",
+        "executable_lines": 3,
+        "executed_lines": 3,
+        "coverage_pct": 100.0
+      },
+      {
+        "file": "ml/inference/example_usage.py",
+        "executable_lines": 46,
+        "executed_lines": 0,
+        "coverage_pct": 0.0
+      },
+      {
+        "file": "ml/inference/static_predictor.py",
+        "executable_lines": 311,
+        "executed_lines": 302,
+        "coverage_pct": 97.11
+      },
+      {
+        "file": "ml/legacy_rf_audit.py",
+        "executable_lines": 99,
+        "executed_lines": 96,
+        "coverage_pct": 96.97
+      },
+      {
+        "file": "ml/models/__init__.py",
+        "executable_lines": 3,
+        "executed_lines": 3,
+        "coverage_pct": 100.0
+      },
+      {
+        "file": "ml/models/static_mlp.py",
+        "executable_lines": 188,
+        "executed_lines": 179,
+        "coverage_pct": 95.21
+      },
+      {
+        "file": "ml/training/__init__.py",
+        "executable_lines": 3,
+        "executed_lines": 3,
+        "coverage_pct": 100.0
+      },
+      {
+        "file": "ml/training/train_static.py",
+        "executable_lines": 190,
+        "executed_lines": 50,
+        "coverage_pct": 26.32
+      },
+      {
+        "file": "nlp/__init__.py",
+        "executable_lines": 8,
+        "executed_lines": 8,
+        "coverage_pct": 100.0
+      },
+      {
+        "file": "nlp/grammar_rules.py",
+        "executable_lines": 71,
+        "executed_lines": 65,
+        "coverage_pct": 91.55
+      },
+      {
+        "file": "nlp/mock_generator.py",
+        "executable_lines": 224,
+        "executed_lines": 220,
+        "coverage_pct": 98.21
+      },
+      {
+        "file": "nlp/sentence_processor.py",
+        "executable_lines": 62,
+        "executed_lines": 54,
+        "coverage_pct": 87.1
+      },
+      {
+        "file": "nlp/sequence_buffer.py",
+        "executable_lines": 85,
+        "executed_lines": 80,
+        "coverage_pct": 94.12
+      },
+      {
+        "file": "nlp/token_normalizer.py",
+        "executable_lines": 65,
+        "executed_lines": 63,
+        "coverage_pct": 96.92
+      },
+      {
+        "file": "nlp/token_schema.py",
+        "executable_lines": 33,
+        "executed_lines": 33,
+        "coverage_pct": 100.0
+      },
+      {
+        "file": "nlp/vocabulary.py",
+        "executable_lines": 58,
+        "executed_lines": 58,
+        "coverage_pct": 100.0
+      },
+      {
+        "file": "sign_engine/__init__.py",
+        "executable_lines": 10,
+        "executed_lines": 10,
+        "coverage_pct": 100.0
+      },
+      {
+        "file": "sign_engine/asl_classifier.py",
+        "executable_lines": 331,
+        "executed_lines": 273,
+        "coverage_pct": 82.48
+      },
+      {
+        "file": "sign_engine/dynamic_recognizer.py",
+        "executable_lines": 454,
+        "executed_lines": 395,
+        "coverage_pct": 87.0
+      },
+      {
+        "file": "sign_engine/feature_engineering.py",
+        "executable_lines": 221,
+        "executed_lines": 220,
+        "coverage_pct": 99.55
+      },
+      {
+        "file": "sign_engine/gesture_trainer.py",
+        "executable_lines": 108,
+        "executed_lines": 99,
+        "coverage_pct": 91.67
+      },
+      {
+        "file": "sign_engine/landmark_extractor.py",
+        "executable_lines": 122,
+        "executed_lines": 57,
+        "coverage_pct": 46.72
+      },
+      {
+        "file": "sign_engine/sequence_buffer.py",
+        "executable_lines": 182,
+        "executed_lines": 176,
+        "coverage_pct": 96.7
+      },
+      {
+        "file": "sign_engine/temporal_tracker.py",
+        "executable_lines": 342,
+        "executed_lines": 326,
+        "coverage_pct": 95.32
+      },
+      {
+        "file": "sign_engine/video_processor.py",
+        "executable_lines": 264,
+        "executed_lines": 233,
+        "coverage_pct": 88.26
+      }
+    ]
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "metadata": {
+    "timestamp_utc": "2026-12-02T17:09:44.350464+00:00",
+    "base_url": "http://127.0.0.1:8505",
+    "ws_url": "ws://127.0.0.1:8505/ws/live-stream",
+    "port": 8505
+  },
+  "checks": {
+    "launchers_and_port_8505": {
+      "scripts_present": [
+        "run.py",
+        "stop.py",
+        "start.bat",
+        "start.ps1"
+      ],
+      "port_8505_configured": true,
+      "cli_help_exit_codes": {
+        "run.py": 0,
+        "stop.py": 0
+      },
+      "passed": true
+    },
+    "frontend_assets_and_ui_hooks": {
+      "status_codes": {
+        "/": 200,
+        "/static/app.js": 200,
+        "/static/styles.css": 200,
+        "/static/three.min.js": 200,
+        "/static/OrbitControls.js": 200
+      },
+      "passed": true
+    },
+    "status_and_dictionary": {
+      "ml_models_loaded": {
+        "asl_mlp": true,
+        "isl_mlp": true,
+        "asl_dynamic_lstm": true,
+        "isl_dynamic_lstm": true
+      },
+      "dictionary_size": 47,
+      "passed": true
+    },
+    "rest_inference_and_nlp": {
+      "asl_sentence": "I went home yesterday.",
+      "isl_sentence": "Namaste, I will need water.",
+      "isl_bimanual_verified": true,
+      "passed": true
+    },
+    "websocket_live_stream": {
+      "ws_url": "ws://127.0.0.1:8505/ws/live-stream",
+      "passed": true
+    },
+    "video_upload_and_subtitles": {
+      "languages": {
+        "ASL": {
+          "job_id": "07f8a5c2-3c88-428b-bbe8-29c47e8e1d49",
+          "formats_verified": [
+            "srt",
+            "vtt",
+            "json",
+            "txt"
+          ]
+        },
+        "ISL": {
+          "job_id": "b6be3d79-bf6b-4e56-8306-1cbf994653dd",
+          "formats_verified": [
+            "srt",
+            "vtt",
+            "json",
+            "txt"
+          ]
+        }
+      },
+      "passed": true
+    },
+    "custom_gesture_crud": {
+      "passed": true
+    }
+  },
+  "manual_qa_remaining": "Automated validation uses live port 8505 HTTP/WS transport with deterministic hand landmarks and synthetic video clips. Interactive browser webcam capture & speaker audio output require manual QA.",
+  "all_passed": true
+}
