@@ -29,6 +29,7 @@ MODULE_DEFAULT_CATEGORY: Dict[str, str] = {
     "test_ws_benchmark.py": "integration",
     "test_robustness_suite.py": "integration",
     "test_semantic_fidelity.py": "integration",
+    "test_release_and_coverage.py": "integration",
     "test_deep_blackbox_whitebox.py": "unit",
     "test_ml_data.py": "model_eval",
     "test_static_mlp.py": "model_eval",
