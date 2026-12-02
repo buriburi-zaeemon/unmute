@@ -133,18 +133,18 @@ python stop.py
 
 ## 📡 API Reference
 
-- `GET /api/status` - System health check, loaded static MLP checkpoints (`ml_models_loaded`), and supported languages (`["ASL", "ISL"]`).
-- `POST /api/predict-frame` - Single-frame base64 image landmark extraction and sign prediction supporting `language: "ASL" | "ISL"`, `recognition_mode: "hybrid" | "mlp" | "heuristic"`, and optional `session_id` (returning `ml_prediction`, `token_sequence`, `sequence_texts`, and `processed_sentence` telemetry).
-- `WS /ws/live-stream` - Bi-directional real-time WebSocket for live camera streaming supporting runtime `{"type": "config", "language": "ASL" | "ISL", "recognition_mode": "..."}` updates, `{"type": "clear_sequence"}` resets, and per-session `SequenceBuffer` + `SentenceProcessor` updates.
+- `GET /api/status` - System health check, loaded static MLP & dynamic LSTM checkpoints (`ml_models_loaded`), dictionary size (`47`), and supported languages (`["ASL", "ISL"]`).
+- `POST /api/predict-frame` - Single-frame base64 image landmark extraction and sign prediction supporting `language: "ASL" | "ISL"`, `recognition_mode: "hybrid" | "mlp" | "heuristic"`, and optional `session_id` (returning `ml_prediction`, `dynamic_prediction`, `token_sequence`, `sequence_texts`, and `processed_sentence` telemetry).
+- `WS /ws/live-stream` - Bi-directional real-time WebSocket for live camera streaming supporting runtime `{"type": "config", "language": "ASL" | "ISL", "recognition_mode": "..."}` updates, `{"type": "clear_sequence"}` resets, `dynamic_prediction`, and per-session `BoundarySequenceBuffer` + `SentenceProcessor` updates.
 - `POST /api/process-sequence` - Normalizes raw ASL/ISL token sequences into grammatical English sentences (`language`, `token_count`, `normalized_tokens`, `token_texts`, `sentence`).
-- `POST /api/sequence/clear` - Clears and resets the active session `SequenceBuffer` for a REST prediction session.
+- `POST /api/sequence/clear` - Clears and resets the active session `BoundarySequenceBuffer` and `DynamicRecognizer` state for a REST prediction session.
 - `GET /api/sequence/{session_id}` - Inspects current buffered NLP tokens and processed sentence for a session.
-- `POST /api/upload-video` - Uploads a video file and triggers asynchronous processing.
+- `POST /api/upload-video?language=ASL|ISL` - Uploads a video file and triggers asynchronous bilingual static + dynamic processing.
 - `GET /api/video-status/{job_id}` - Polls video processing progress (0% - 100%).
 - `GET /api/video-result/{job_id}` - Retrieves timestamped translation segments, sentence transcripts, and subtitles.
 - `GET /api/video-file/{job_id}` - Streams processed video file with HTTP Range support for synchronized playback.
 - `GET /api/export-subtitles/{job_id}?format=srt` - Downloads `.srt`, `.vtt`, `.json`, or `.txt` subtitle files.
-- `GET /api/dictionary` - Returns ASL dictionary vocabulary, anatomical descriptions, and tips.
+- `GET /api/dictionary` - Returns ASL/ISL dictionary vocabulary (`47` entries), anatomical descriptions, and tips.
 - `POST /api/custom-gesture/save` - Records and persists custom gesture training samples to disk.
 - `GET /api/custom-gesture/list` - Lists all registered custom gestures.
 - `DELETE /api/custom-gesture/{gesture_name}` - Deletes a custom gesture.
@@ -161,9 +161,11 @@ unmute/
 │   ├── landmark_extractor.py # MediaPipe hand landmark extraction (1 or 2 hands)
 │   ├── feature_engineering.py# Invariant feature extraction (109-dim ASL / 228-dim ISL)
 │   ├── asl_classifier.py     # Person-invariant anatomical rule & decision-hierarchy classifier
-│   ├── temporal_tracker.py   # Rolling window (36 frames) dynamic gesture tracker
+│   ├── temporal_tracker.py   # Hardened 36-frame sliding window heuristic tracker & velocity gating
+│   ├── dynamic_recognizer.py # Track B rolling T=30 DynamicSignLSTM runtime & fallback coordinator
+│   ├── sequence_buffer.py    # Track B BoundarySequenceBuffer (pause/rest/disappear segmentation)
 │   ├── gesture_trainer.py    # Live k-NN custom gesture recorder & trainer
-│   └── video_processor.py    # Offline video processing & keyframe subtitle pipeline
+│   └── video_processor.py    # Bilingual offline video processing & keyframe subtitle pipeline
 ├── nlp/                      # Structured sign token & sentence formation layer
 │   ├── __init__.py           # Exported NLP contracts, normalizers, processor & mock harness
 │   ├── token_schema.py       # Dual-language Token contract (ASL / ISL)
@@ -172,7 +174,16 @@ unmute/
 │   ├── grammar_rules.py      # Deterministic ASL Topic-Comment & ISL SOV rules
 │   ├── sentence_processor.py # Capitalization, punctuation & phrase formatting
 │   ├── mock_generator.py     # Deterministic ASL/ISL synthetic mock token stream test harness
-│   └── vocabulary.py         # Controlled pronouns, time markers & verb conjugations
+│   └── vocabulary.py         # Controlled pronouns, time markers, nouns & verb conjugations
+├── evaluation/               # System evaluation, robustness, validation & coverage harnesses (Week 7-8)
+│   ├── __init__.py           # Lazy exports for system evaluation & release harnesses
+│   ├── evaluation_plan.md    # Formal ASL/ISL evaluation methodology & actual benchmark findings
+│   ├── system_metrics.py     # CPU stage/E2E latency, FPS & RSS memory benchmark collector
+│   ├── ws_benchmark.py       # Live port 8505 WebSocket latency & Three.js WebGL lifecycle benchmark
+│   ├── robustness_suite.py   # Multi-environment lighting, geometry, jitter & ISL occlusion suite
+│   ├── semantic_fidelity.py  # Controlled ASL/ISL sentence-level fidelity & zero-hallucination eval
+│   ├── release_validation.py # Port 8505 E2E release validation across HTTP, WS, video & CRUD
+│   └── coverage_report.py    # Stdlib trace.Trace + co_lines() test suite coverage collector
 ├── ml/                       # Machine Learning foundation & static recognition
 │   ├── data/                 # Data preparation, labels, and PyTorch datasets
 │   │   ├── labels.py         # Canonical class definitions for ASL (41) and ISL (44)
@@ -231,11 +242,24 @@ unmute/
 │   ├── dynamic_signer_invariance_report.json # 4-profile signer-invariance & CPU latency results
 │   ├── model_comparison_report.json # Robustness testing and legacy baseline comparison
 │   ├── week7_integration_benchmark.json # Live parity, CPU latency & diverse geometry results
-│   ├── dynamic_dataset_strategy.md # Track A dynamic vocabulary, WLASL survey & T=30 split spec
-│   ├── track_a_handover.md   # Contributor 1 Track A handover & Track B checkpoint interface guide
+│   ├── system_metrics_report.json   # Week 7 CPU stage & E2E multimodal throughput/memory
+│   ├── ws_latency_report.json       # Week 7 live port 8505 WebSocket & WebGL lifecycle results
+│   ├── robustness_suite_report.json # Week 7 multi-environment & ISL occlusion robustness results
+│   ├── semantic_fidelity_report.json# Week 7 controlled-vocabulary sentence fidelity report
+│   ├── release_validation_report.json # Week 8 port 8505 E2E release validation checklist
+│   ├── test_coverage_report.json    # Week 8 stdlib trace line coverage JSON report
+│   ├── dynamic_dataset_strategy.md  # Track A dynamic vocabulary, WLASL survey & T=30 split spec
+│   ├── dynamic_tracker_audit.md     # Track B TemporalGestureTracker audit & collision guard spec
+│   ├── track_a_handover.md          # Contributor 1 Track A handover & Track B checkpoint interface guide
+│   ├── contributor_2_split_handover.md # Track B dynamic runtime, boundary buffer & UI trails handover
 │   ├── deep_code_analysis_report.md # Whitebox/blackbox bug-hunt, fixes & CPU optimization report
-│   └── contributor_1_handover.md    # Formal 13-point Contributor 1 final handover report
+│   ├── contributor_1_handover.md    # Formal 13-point Contributor 1 final handover report
+│   ├── week6_test_separation.md     # Software correctness vs. ML evaluation separation spec
+│   ├── week8_test_coverage.md       # Week 8 Markdown test & package coverage breakdown
+│   ├── final_evaluation_report.md   # Project-wide final evaluation report (Week 8 Sub-task 8.3)
+│   └── operational_runbook.md       # Installation, port 8505 ops & troubleshooting runbook (Sub-task 8.4)
 ├── tests/                    # Automated pytest test suite
+│   ├── conftest.py           # Marker auto-assignment (`unit`, `integration`, `model_eval`)
 │   ├── test_backend.py       # REST endpoint integration tests
 │   ├── test_sign_engine.py   # Landmark, feature engineering, and classifier tests
 │   ├── test_ml_data.py       # Label mappings, dual features, zero-leakage splits tests
@@ -245,17 +269,30 @@ unmute/
 │   ├── test_robustness.py    # Augmentation transforms, class weights, and fallback tests
 │   ├── test_inference.py     # StaticSignPredictor validation, fallback & thresholding tests
 │   ├── test_integration_e2e.py # Parity, CPU latency, hysteresis smoother & WS E2E tests
+│   ├── test_dynamic_integration.py # Track B runtime recognizer, boundary buffer & UI trails tests
 │   ├── test_nlp_week2.py     # Structured Token & SequenceBuffer unit tests
 │   ├── test_nlp_week3.py     # ASL/ISL grammar engine & subtitle export tests
 │   ├── test_mock_generator.py # Synthetic ASL/ISL mock token generator tests
 │   ├── test_nlp_week4.py     # /api/process-sequence & session SequenceBuffer integration tests
 │   ├── test_speech_alignment.py # Frontend speech synthesis, subtitle, replay & locale tests
+│   ├── test_software_correctness_vs_ml_eval.py # Marker separation & pipeline-vs-weight tests
+│   ├── test_system_metrics.py # CPU latency/FPS/memory harness tests
+│   ├── test_ws_benchmark.py  # Port 8505 WebSocket & WebGL lifecycle benchmark tests
+│   ├── test_robustness_suite.py # Multi-environment robustness & ISL occlusion suite tests
+│   ├── test_semantic_fidelity.py # Controlled NLP semantic fidelity suite tests
+│   ├── test_release_and_coverage.py # Port 8505 release validation & stdlib coverage tests
 │   ├── test_full_system_audit.py # Exhaustive 10-domain full-system audit suite
 │   └── test_deep_blackbox_whitebox.py # Deep blackbox, whitebox, fuzz, concurrency & OPT suite
 ├── agent/                    # Contributor documentation, master plans, and audit reports
 │   └── docs/                 # Contributor prompts, weekly roadmaps, and audit files
 ├── architecture.puml         # Authoritative PlantUML system architecture diagram
+├── pytest.ini                # Strict category marker rules (`unit`, `integration`, `model_eval`)
 ├── requirements.txt          # Python dependencies
+├── run.py                    # Dedicated port 8505 launcher & dependency check
+├── stop.py                   # Port 8505 clean shutdown & port recovery CLI
+├── setup_env.bat / .ps1      # Automated Python 3.11 + PyTorch virtual environment bootstrap
+├── start.bat / .ps1          # One-click port 8505 startup wrappers
+├── stop.bat / .ps1           # One-click port 8505 shutdown wrappers
 └── README.md                 # Project overview and developer documentation
 ```
 
@@ -328,12 +365,58 @@ python -m ml.dynamic.prepare_dynamic_dataset --language ALL --fetch-wlasl --outp
 python -m ml.dynamic.train_dynamic --language ALL --epochs 40 --patience 8
 python -m ml.dynamic.evaluate_dynamic --language ALL --with-signer-benchmark
 ```
-See [`reports/track_a_handover.md`](reports/track_a_handover.md) for actual evaluation metrics, provenance breakdown (`15` ASL / `20` ISL real WLASL clips + `336` kinematic sequences per language), and downstream Track B loading instructions.
+See [`reports/track_a_handover.md`](reports/track_a_handover.md) for Track A evaluation metrics and [`reports/contributor_2_split_handover.md`](reports/contributor_2_split_handover.md) for Track B runtime recognition, `BoundarySequenceBuffer`, bilingual video processing, and frontend trajectory trail integration.
+
+---
+
+## 📊 System Evaluation, Validation & Handover Documentation
+
+To reproduce the Week 7–8 evaluation benchmarks, port `8505` E2E release validation, and stdlib test coverage reports:
+```bash
+# CPU Latency, FPS & Memory Profile
+python -m evaluation.system_metrics --output reports/system_metrics_report.json
+
+# Live Port 8505 WebSocket Latency & Three.js WebGL Lifecycle
+python -m evaluation.ws_benchmark --output reports/ws_latency_report.json
+
+# Multi-Environment Robustness & ISL Inter-Hand Occlusion
+python -m evaluation.robustness_suite --output reports/robustness_suite_report.json
+
+# Controlled-Vocabulary ASL/ISL Semantic Fidelity
+python -m evaluation.semantic_fidelity --output reports/semantic_fidelity_report.json
+
+# Port 8505 End-to-End Release Validation Checklist
+python -m evaluation.release_validation --output reports/release_validation_report.json
+
+# Stdlib trace.Trace + co_lines() Test Suite Coverage
+python -m evaluation.coverage_report --json-output reports/test_coverage_report.json --md-output reports/week8_test_coverage.md
+```
+
+Key documentation & handover artifacts:
+- [`reports/final_evaluation_report.md`](reports/final_evaluation_report.md): Complete project-wide throughput, ML, robustness, semantic fidelity, coverage, and honest limitation summary.
+- [`reports/operational_runbook.md`](reports/operational_runbook.md): Installation, port `8505` deployment/recovery, verification, and troubleshooting runbook.
+- [`evaluation/evaluation_plan.md`](evaluation/evaluation_plan.md): Formal ASL/ISL evaluation plan and benchmark methodology.
+- [`reports/week8_test_coverage.md`](reports/week8_test_coverage.md): Per-package and per-module line coverage breakdown (`trace.Trace`).
 
 ---
 
 ## 🧪 Running Automated Tests
+
+UNMUTE enforces category separation under `--strict-markers` (`pytest.ini` & `tests/conftest.py`):
 ```bash
+# Pure software unit tests (NLP rules, geometry, schemas, contracts)
+pytest -m unit -v
+
+# End-to-end backend, API, WebSocket, frontend DOM & speech integration tests
+pytest -m integration -v
+
+# All software correctness & integration suites (independent of ML weights)
+pytest -m "not model_eval" -v
+
+# ML model, dataset split, training & robustness suites
+pytest -m model_eval -v
+
+# Full unified suite
 pytest tests/ -v
 ```
 

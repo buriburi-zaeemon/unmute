@@ -1,6 +1,6 @@
 # UNMUTE Week 8 — Final Test Suite & Coverage Report
 
-- **Collection Breakdown (`pytest.ini`):** `unit`: **62** | `integration`: **41** | `model_eval`: **47**
+- **Collection Breakdown (`pytest.ini`):** `unit`: **63** | `integration`: **41** | `model_eval`: **47**
 - **Line Execution Coverage (`stdlib trace.Trace` + `co_lines()`):** **6728 / 8054 executable lines (83.54%)** across `51` modules.
 
 ## Package Coverage Breakdown

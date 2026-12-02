@@ -1,6 +1,6 @@
 {
   "metadata": {
-    "timestamp_utc": "2026-12-02T17:15:21.661347+00:00",
+    "timestamp_utc": "2026-12-02T17:26:42.104342+00:00",
     "python_version": "3.11.9",
     "coverage_method": "stdlib trace.Trace + co_lines() (path-scoped + threading)",
     "tracked_packages": [
@@ -13,29 +13,29 @@
   },
   "pytest_markers": {
     "unit": {
-      "passed": 62,
+      "passed": 63,
       "failed": 0,
       "deselected": 88,
-      "duration_s": 7.43
+      "duration_s": 8.4
     },
     "integration": {
       "passed": 41,
       "failed": 0,
-      "deselected": 109,
-      "duration_s": 16.36
+      "deselected": 110,
+      "duration_s": 15.99
     },
     "model_eval": {
       "passed": 47,
       "failed": 0,
-      "deselected": 103,
-      "duration_s": 20.38
+      "deselected": 104,
+      "duration_s": 20.36
     }
   },
   "traced_full_run": {
-    "passed": 149,
+    "passed": 150,
     "failed": 0,
     "deselected": 1,
-    "duration_s": 48.95,
+    "duration_s": 48.63,
     "note": "Deselected test_coverage_collector_helpers_and_reports during traced collection run; full suite verified separately with pytest tests/ -v."
   },
   "coverage": {
