@@ -73,3 +73,24 @@ def test_coverage_collector_helpers_and_reports():
         for marker in ("unit", "integration", "model_eval"):
             assert cov_data["pytest_markers"][marker]["failed"] == 0
             assert cov_data["pytest_markers"][marker]["passed"] > 0
+
+
+@pytest.mark.unit
+def test_week8_final_evaluation_and_runbook_docs():
+    final_eval = REPO_ROOT / "reports" / "final_evaluation_report.md"
+    runbook = REPO_ROOT / "reports" / "operational_runbook.md"
+    readme = REPO_ROOT / "README.md"
+
+    assert final_eval.exists() and runbook.exists() and readme.exists()
+
+    eval_txt = final_eval.read_text(encoding="utf-8")
+    for required in ("8505", "Implemented and tested", "Implemented but not fully evaluated", "Planned but incomplete", "system_metrics_report.json", "semantic_fidelity_report.json", "release_validation_report.json"):
+        assert required in eval_txt
+
+    runbook_txt = runbook.read_text(encoding="utf-8")
+    for required in ("8505", "run.py", "stop.py", "evaluation.release_validation", "evaluation.coverage_report"):
+        assert required in runbook_txt
+
+    readme_txt = readme.read_text(encoding="utf-8")
+    for required in ("final_evaluation_report.md", "operational_runbook.md", "release_validation.py", "coverage_report.py"):
+        assert required in readme_txt
