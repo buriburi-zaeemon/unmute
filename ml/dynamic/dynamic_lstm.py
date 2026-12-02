@@ -127,7 +127,8 @@ class DynamicSignLSTM(nn.Module):
         map_location: Optional[Union[str, torch.device]] = None,
     ) -> "DynamicSignLSTM":
         """Instantiate and restore DynamicSignLSTM in eval mode from checkpoint."""
-        checkpoint = torch.load(checkpoint_path, map_location=map_location or "cpu", weights_only=False)
+        target_device = map_location if map_location is not None else "cpu"
+        checkpoint = torch.load(checkpoint_path, map_location=target_device, weights_only=False)
         lang = checkpoint.get("language", "ASL")
         model = cls(
             input_dim=checkpoint.get("input_dim", get_feature_dim(lang)),
@@ -139,6 +140,8 @@ class DynamicSignLSTM(nn.Module):
             language=lang,
         )
         model.load_state_dict(checkpoint["state_dict"])
+        if isinstance(target_device, (str, torch.device)):
+            model = model.to(target_device)
         model.eval()
         return model
 
