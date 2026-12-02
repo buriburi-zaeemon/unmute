@@ -23,6 +23,7 @@ SYNONYM_MAP: Dict[str, str] = {
     "THUMB UP": "THUMBS UP",
     "THUMB DOWN": "THUMBS DOWN",
     "DISLIKE": "THUMBS DOWN",
+    "THANKYOU": "THANK YOU",
 }
 
 # Handshape number/letter/alias mappings
@@ -41,7 +42,7 @@ ASL_LEXICON: Set[str] = {
     "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
     # Common Static Phrases & Words
     "HELLO", "THANK YOU", "PLEASE", "SORRY", "YES", "NO", "GOODBYE",
-    "I LOVE YOU", "PEACE", "OKAY", "STOP", "HELP", "HOME", "GO",
+    "I LOVE YOU", "PEACE", "OKAY", "STOP", "HELP", "HOME", "GO", "WATER",
     "YESTERDAY", "TODAY", "TOMORROW", "NAME", "ME", "YOU", "WE", "THEY",
 }
 
@@ -55,7 +56,7 @@ ISL_LEXICON: Set[str] = {
     # Culturally Distinct ISL Phrases & Static Gestures
     "NAMASTE", "HELLO", "THANK YOU", "PLEASE", "SORRY", "YES", "NO",
     "GOODBYE", "I LOVE YOU", "PEACE", "OKAY", "STOP", "THUMBS UP",
-    "THUMBS DOWN", "HELP", "HOME", "GO", "NAME", "ME", "YOU", "WE",
+    "THUMBS DOWN", "HELP", "HOME", "GO", "WATER", "NAME", "ME", "YOU", "WE",
 }
 
 
@@ -90,9 +91,9 @@ class TokenNormalizer:
         """
         normalized_text = self.normalize_text(token.text)
         
-        # Determine sign_type if phrase
+        # Determine sign_type if phrase (preserve explicit non-letter types such as "dynamic")
         sign_type = token.sign_type
-        if len(normalized_text) > 1 and normalized_text not in ("PEACE", "OKAY", "STOP"):
+        if sign_type == "letter" and len(normalized_text) > 1 and normalized_text not in ("PEACE", "OKAY", "STOP"):
             sign_type = "phrase"
 
         return Token(

@@ -75,10 +75,22 @@ try:
 except Exception:
     static_predictor = None
 
+try:
+    from sign_engine import BoundarySequenceBuffer, DynamicModelLoader, DynamicRecognizer
+    dynamic_model_loader: Optional[DynamicModelLoader] = DynamicModelLoader(warmup=True)
+except Exception:
+    BoundarySequenceBuffer = None  # type: ignore[assignment,misc]
+    DynamicModelLoader = None  # type: ignore[assignment,misc]
+    DynamicRecognizer = None  # type: ignore[assignment,misc]
+    dynamic_model_loader = None
+
 video_processor = VideoProcessor(
     landmark_extractor=extractor,
     classifier=classifier,
     gesture_trainer=gesture_trainer,
+    dual_extractor=dual_extractor,
+    static_predictor=static_predictor,
+    dynamic_model_loader=dynamic_model_loader,
 )
 
 # Video Processing Jobs in-memory registry
@@ -278,6 +290,8 @@ async def get_status():
         "ml_models_loaded": {
             "asl_mlp": bool(static_predictor and static_predictor.is_loaded("ASL")),
             "isl_mlp": bool(static_predictor and static_predictor.is_loaded("ISL")),
+            "asl_dynamic_lstm": bool(dynamic_model_loader and dynamic_model_loader.is_loaded("ASL")),
+            "isl_dynamic_lstm": bool(dynamic_model_loader and dynamic_model_loader.is_loaded("ISL")),
         },
         "custom_gestures_count": len(gesture_trainer.get_registered_gestures()),
         "dictionary_size": len(ASL_DICTIONARY_DATA),
@@ -285,11 +299,12 @@ async def get_status():
     }
 
 
-# Session temporal trackers, hysteresis smoothers & NLP sequence buffers
+# Session temporal trackers, hysteresis smoothers, dynamic recognizers & NLP sequence buffers
 session_state_lock = threading.Lock()
 session_trackers: Dict[str, Tuple[TemporalGestureTracker, float]] = {}
 session_smoothers: Dict[str, Tuple[TemporalHysteresisSmoother, float]] = {}
-session_sequence_buffers: Dict[str, Tuple[SequenceBuffer, float]] = {}
+session_dynamic_recognizers: Dict[str, Tuple[Any, float]] = {}
+session_sequence_buffers: Dict[str, Tuple[Any, float]] = {}
 
 
 def _prune_expired_sessions(registry: Dict[str, Tuple[Any, float]], now: float, ttl_seconds: float = 300.0) -> None:
@@ -320,7 +335,40 @@ def get_session_smoother(session_id: str) -> TemporalHysteresisSmoother:
         return smoother
 
 
-def _create_live_sequence_buffer(language: str = "ASL") -> SequenceBuffer:
+def get_session_dynamic_recognizer(
+    session_id: str,
+    language: str = "ASL",
+    temporal_tracker: Optional[TemporalGestureTracker] = None,
+) -> Optional[Any]:
+    if DynamicRecognizer is None or dynamic_model_loader is None:
+        return None
+    now = time.time()
+    tracker = temporal_tracker or get_session_tracker(session_id)
+    with session_state_lock:
+        _prune_expired_sessions(session_dynamic_recognizers, now)
+        if session_id not in session_dynamic_recognizers:
+            recognizer = DynamicRecognizer(
+                model_loader=dynamic_model_loader,
+                language=language,
+                temporal_tracker=tracker,
+                feature_engineer=feature_engineer,
+            )
+            session_dynamic_recognizers[session_id] = (recognizer, now)
+        recognizer, _ = session_dynamic_recognizers[session_id]
+        if recognizer.language != language:
+            recognizer.set_language(language)
+        session_dynamic_recognizers[session_id] = (recognizer, now)
+        return recognizer
+
+
+def _create_live_sequence_buffer(language: str = "ASL") -> Any:
+    if BoundarySequenceBuffer is not None:
+        return BoundarySequenceBuffer(
+            language=language,
+            confidence_threshold=0.50,
+            deduplication_window=1.0,
+            strict_lexicon_check=False,
+        )
     return SequenceBuffer(
         language=language,
         confidence_threshold=0.50,
@@ -329,7 +377,7 @@ def _create_live_sequence_buffer(language: str = "ASL") -> SequenceBuffer:
     )
 
 
-def get_session_sequence_buffer(session_id: str, language: str = "ASL") -> SequenceBuffer:
+def get_session_sequence_buffer(session_id: str, language: str = "ASL") -> Any:
     now = time.time()
     with session_state_lock:
         _prune_expired_sessions(session_sequence_buffers, now)
@@ -343,7 +391,7 @@ def get_session_sequence_buffer(session_id: str, language: str = "ASL") -> Seque
 
 
 def _sync_sequence_buffer(
-    sequence_buffer: Optional[SequenceBuffer],
+    sequence_buffer: Optional[Any],
     rec_result: Optional[RecognitionResult],
     language: str,
 ) -> Dict[str, Any]:
@@ -372,8 +420,10 @@ def _sync_sequence_buffer(
                 )
                 sequence_buffer.add_token(token)
 
+        serialized_tokens = [tok.to_dict() for tok in sequence_buffer.get_tokens()]
         return {
-            "token_sequence": [tok.to_dict() for tok in sequence_buffer.get_tokens()],
+            "token_sequence": serialized_tokens,
+            "sequence_tokens": serialized_tokens,
             "sequence_texts": sequence_buffer.get_token_texts(),
             "processed_sentence": sentence_processor.process_buffer(sequence_buffer),
         }
@@ -387,14 +437,18 @@ def _infer_frame_sign(
     recognition_mode: str = "hybrid",
     include_landmarks: bool = True,
     smoother: Optional[TemporalHysteresisSmoother] = None,
-    sequence_buffer: Optional[SequenceBuffer] = None,
+    sequence_buffer: Optional[Any] = None,
+    dynamic_recognizer: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """Unified single-frame and dual-hand inference pipeline shared by REST and WebSocket endpoints."""
     active_extractor = dual_extractor if language == "ISL" else extractor
     hand_result = active_extractor.extract(img)
 
     if not hand_result.has_hands:
-        temporal_tracker.clear()
+        if dynamic_recognizer is not None:
+            dynamic_recognizer.reset()
+        else:
+            temporal_tracker.clear()
         frame_classifier.reset_buffer()
         state_cleared = smoother.record_missing_hand() if smoother is not None else True
         no_hand_payload: Dict[str, Any] = {
@@ -408,6 +462,7 @@ def _infer_frame_sign(
             "is_fallback": False,
             "hands_count": 0,
             "smoother_reset": state_cleared,
+            "dynamic_prediction": None,
             "hands": [],
         }
         no_hand_payload.update(_sync_sequence_buffer(sequence_buffer, None, language))
@@ -417,17 +472,11 @@ def _infer_frame_sign(
     secondary_hand = hand_result.hands[1] if len(hand_result.hands) > 1 else None
     feats = feature_engineer.extract_features(primary_hand.landmarks)
 
-    dyn_sign = temporal_tracker.update(
-        primary_hand.landmarks,
-        feats.finger_extensions,
-        feats.fingertip_distances["thumb_index"],
-    )
-    dyn_likelihoods = temporal_tracker.get_dynamic_likelihoods()
-
     ml_prediction: Optional[Dict[str, Any]] = None
     is_bimanual = False
     is_fallback = False
     inference_ms = 0.0
+    dual_feats = None
 
     if language == "ISL":
         dual_feats = feature_engineer.extract_dual_features(
@@ -446,6 +495,27 @@ def _infer_frame_sign(
         ml_prediction = ml_res.to_dict()
         inference_ms = ml_res.inference_ms
 
+    dyn_res = None
+    if dynamic_recognizer is not None:
+        dyn_res = dynamic_recognizer.update(
+            primary_hand.landmarks,
+            secondary_landmarks=secondary_hand.landmarks if secondary_hand else None,
+            language=language,
+            precomputed_features=feats,
+            precomputed_feature_vector=(
+                dual_feats.feature_vector if dual_feats is not None else feats.feature_vector
+            ),
+        )
+        dyn_sign = dyn_res.predicted_sign if (dyn_res.is_stable and dyn_res.source == "heuristic_fallback") else None
+    else:
+        dyn_sign = temporal_tracker.update(
+            primary_hand.landmarks,
+            feats.finger_extensions,
+            feats.fingertip_distances["thumb_index"],
+        )
+    dyn_likelihoods = temporal_tracker.get_dynamic_likelihoods()
+    dynamic_prediction = dyn_res.to_dict() if dyn_res is not None else None
+
     custom_pred = gesture_trainer.predict_custom(feats)
     if custom_pred:
         pred_sign, conf = custom_pred
@@ -457,6 +527,22 @@ def _infer_frame_sign(
             sign_type="custom",
             handedness=primary_hand.handedness,
         )
+    elif (
+        recognition_mode != "heuristic"
+        and dyn_res is not None
+        and dyn_res.is_stable
+        and dyn_res.source == "lstm"
+        and dyn_res.predicted_sign
+    ):
+        rec_result = RecognitionResult(
+            predicted_sign=dyn_res.predicted_sign,
+            confidence=float(dyn_res.confidence),
+            is_stable=True,
+            top_predictions=dyn_res.top_predictions,
+            sign_type="dynamic",
+            handedness=primary_hand.handedness,
+        )
+        inference_ms = max(inference_ms, float(dyn_res.inference_ms))
     elif (language == "ISL" or recognition_mode == "mlp") and ml_prediction is not None:
         raw_ml_label = ml_prediction["raw_predicted_sign"]
         raw_ml_conf = float(ml_prediction["confidence"])
@@ -497,6 +583,7 @@ def _infer_frame_sign(
         "hands_count": len(hand_result.hands),
         "inference_ms": inference_ms,
         "ml_prediction": ml_prediction,
+        "dynamic_prediction": dynamic_prediction,
         "top_predictions": [
             {
                 "label": p.label if hasattr(p, "label") else p["label"],
@@ -545,6 +632,11 @@ async def predict_frame(payload: FramePredictRequest):
         temporal_tracker = get_session_tracker(sess_id)
         session_smoother = get_session_smoother(sess_id)
         session_seq_buf = get_session_sequence_buffer(sess_id, language=lang)
+        session_dyn_rec = get_session_dynamic_recognizer(
+            sess_id,
+            language=lang,
+            temporal_tracker=temporal_tracker,
+        )
         return _infer_frame_sign(
             img=img,
             temporal_tracker=temporal_tracker,
@@ -554,6 +646,7 @@ async def predict_frame(payload: FramePredictRequest):
             include_landmarks=payload.include_landmarks,
             smoother=session_smoother,
             sequence_buffer=session_seq_buf,
+            dynamic_recognizer=session_dyn_rec,
         )
 
     except HTTPException:
@@ -572,6 +665,16 @@ async def websocket_live_stream(websocket: WebSocket):
     session_language = "ASL"
     session_mode = "hybrid"
     session_sequence_buffer = _create_live_sequence_buffer(language=session_language)
+    session_dynamic_recognizer = (
+        DynamicRecognizer(
+            model_loader=dynamic_model_loader,
+            language=session_language,
+            temporal_tracker=temporal_tracker,
+            feature_engineer=feature_engineer,
+        )
+        if DynamicRecognizer is not None and dynamic_model_loader is not None
+        else None
+    )
 
     try:
         while True:
@@ -590,15 +693,20 @@ async def websocket_live_stream(websocket: WebSocket):
                             if new_lang != session_language:
                                 session_smoother.reset()
                                 session_sequence_buffer.set_language(new_lang)
+                                if session_dynamic_recognizer is not None:
+                                    session_dynamic_recognizer.set_language(new_lang)
                             session_language = new_lang
                         if "recognition_mode" in req:
                             session_mode = _normalize_recognition_mode(req.get("recognition_mode"))
                         if req.get("type") == "clear_sequence" or req.get("action") == "clear_sequence":
                             session_sequence_buffer.clear()
+                            if session_dynamic_recognizer is not None:
+                                session_dynamic_recognizer.reset()
                             await websocket.send_json({
                                 "type": "sequence_cleared",
                                 "language": session_language,
                                 "token_sequence": [],
+                                "sequence_tokens": [],
                                 "sequence_texts": [],
                                 "processed_sentence": "",
                             })
@@ -641,6 +749,7 @@ async def websocket_live_stream(websocket: WebSocket):
                 True,
                 session_smoother,
                 session_sequence_buffer,
+                session_dynamic_recognizer,
             )
             await websocket.send_json(res_payload)
 
@@ -654,7 +763,7 @@ async def websocket_live_stream(websocket: WebSocket):
 
 
 # Video File Upload and Processing Endpoints
-def _async_process_video_job(job_id: str, file_path: str):
+def _async_process_video_job(job_id: str, file_path: str, language: str = "ASL"):
     """Background worker for video translation job."""
     try:
         def on_progress(pct: float, msg: str):
@@ -667,6 +776,7 @@ def _async_process_video_job(job_id: str, file_path: str):
             file_path,
             output_annotated_video=False,
             progress_callback=on_progress,
+            language=language,
         )
 
         segments_data = [
@@ -689,6 +799,7 @@ def _async_process_video_job(job_id: str, file_path: str):
             video_jobs[job_id]["status_message"] = "Processing complete!"
             video_jobs[job_id]["result"] = {
                 "video_id": result.video_id,
+                "language": language,
                 "duration_seconds": result.duration_seconds,
                 "total_frames": result.total_frames,
                 "fps": result.fps,
@@ -707,7 +818,12 @@ def _async_process_video_job(job_id: str, file_path: str):
 
 
 @app.post("/api/upload-video")
-async def upload_video(file: UploadFile = File(...)):
+async def upload_video(file: UploadFile = File(...), language: str = "ASL"):
+    try:
+        lang = _normalize_language(language)
+    except ValueError as val_err:
+        raise HTTPException(status_code=400, detail=str(val_err))
+
     filename = file.filename or "uploaded_video.mp4"
     ext = filename.split(".")[-1].lower()
     if ext not in ("mp4", "webm", "mov", "avi", "mkv"):
@@ -728,6 +844,7 @@ async def upload_video(file: UploadFile = File(...)):
             "job_id": job_id,
             "original_filename": filename,
             "saved_path": saved_path,
+            "language": lang,
             "status": "processing",
             "progress": 0.0,
             "status_message": "Queued for processing...",
@@ -736,12 +853,13 @@ async def upload_video(file: UploadFile = File(...)):
         }
 
     # Start background processing thread
-    t = threading.Thread(target=_async_process_video_job, args=(job_id, saved_path), daemon=True)
+    t = threading.Thread(target=_async_process_video_job, args=(job_id, saved_path, lang), daemon=True)
     t.start()
 
     return {
         "job_id": job_id,
         "filename": filename,
+        "language": lang,
         "status": "processing",
         "message": "Video successfully uploaded and processing started.",
     }
@@ -913,7 +1031,7 @@ async def process_sequence(payload: ProcessSequenceRequest):
 
 @app.post("/api/sequence/clear")
 async def clear_session_sequence(payload: Optional[SessionSequenceClearRequest] = None):
-    """Clear the active NLP SequenceBuffer for a REST prediction session."""
+    """Clear the active NLP SequenceBuffer and dynamic recognizer for a REST prediction session."""
     req = payload or SessionSequenceClearRequest()
     sess_id = req.session_id or "default_rest_session"
     try:
@@ -932,11 +1050,19 @@ async def clear_session_sequence(payload: Optional[SessionSequenceClearRequest] 
             seq_buf = _create_live_sequence_buffer(language=target_lang or "ASL")
             session_sequence_buffers[sess_id] = (seq_buf, time.time())
 
+        if sess_id in session_dynamic_recognizers:
+            dyn_rec, _ = session_dynamic_recognizers[sess_id]
+            dyn_rec.reset()
+            if target_lang is not None and dyn_rec.language != target_lang:
+                dyn_rec.set_language(target_lang)
+            session_dynamic_recognizers[sess_id] = (dyn_rec, time.time())
+
     return {
         "status": "success",
         "session_id": sess_id,
         "language": seq_buf.language,
         "token_sequence": [],
+        "sequence_tokens": [],
         "sequence_texts": [],
         "processed_sentence": "",
     }
@@ -952,14 +1078,17 @@ async def get_session_sequence(session_id: str):
                 "session_id": session_id,
                 "language": "ASL",
                 "token_sequence": [],
+                "sequence_tokens": [],
                 "sequence_texts": [],
                 "processed_sentence": "",
             }
         seq_buf, _ = entry
+        serialized_tokens = [tok.to_dict() for tok in seq_buf.get_tokens()]
         return {
             "session_id": session_id,
             "language": seq_buf.language,
-            "token_sequence": [tok.to_dict() for tok in seq_buf.get_tokens()],
+            "token_sequence": serialized_tokens,
+            "sequence_tokens": serialized_tokens,
             "sequence_texts": seq_buf.get_token_texts(),
             "processed_sentence": sentence_processor.process_buffer(seq_buf),
         }
