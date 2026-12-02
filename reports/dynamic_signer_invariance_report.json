@@ -1,0 +1,73 @@
+{
+  "note": "Evaluates self-phalange sequence invariance across 4 anatomical proportion profiles (standard, slender, broad, child) on kinematic trajectories; not a replacement for live human multi-signer camera collection.",
+  "languages": {
+    "ASL": {
+      "checkpoint": "models\\asl_dynamic_lstm.pt",
+      "feature_dim": 109,
+      "profiles": {
+        "standard": {
+          "samples": 21,
+          "accuracy": 1.0,
+          "macro_f1": 1.0
+        },
+        "slender_long_fingers": {
+          "samples": 21,
+          "accuracy": 1.0,
+          "macro_f1": 1.0
+        },
+        "broad_short_fingers": {
+          "samples": 21,
+          "accuracy": 1.0,
+          "macro_f1": 1.0
+        },
+        "child_small_scale": {
+          "samples": 21,
+          "accuracy": 1.0,
+          "macro_f1": 1.0
+        }
+      },
+      "mean_cross_profile_accuracy": 1.0,
+      "cpu_sequence_latency": {
+        "runs": 200,
+        "mean_ms": 1.1539,
+        "p50_ms": 0.9507,
+        "p95_ms": 1.6477,
+        "sequences_per_sec": 866.6
+      }
+    },
+    "ISL": {
+      "checkpoint": "models\\isl_dynamic_lstm.pt",
+      "feature_dim": 228,
+      "profiles": {
+        "standard": {
+          "samples": 21,
+          "accuracy": 1.0,
+          "macro_f1": 1.0
+        },
+        "slender_long_fingers": {
+          "samples": 21,
+          "accuracy": 1.0,
+          "macro_f1": 1.0
+        },
+        "broad_short_fingers": {
+          "samples": 21,
+          "accuracy": 1.0,
+          "macro_f1": 1.0
+        },
+        "child_small_scale": {
+          "samples": 21,
+          "accuracy": 1.0,
+          "macro_f1": 1.0
+        }
+      },
+      "mean_cross_profile_accuracy": 1.0,
+      "cpu_sequence_latency": {
+        "runs": 200,
+        "mean_ms": 1.3722,
+        "p50_ms": 1.4998,
+        "p95_ms": 1.7665,
+        "sequences_per_sec": 728.8
+      }
+    }
+  }
+}

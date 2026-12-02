@@ -35,6 +35,7 @@ htmlcov/
 *.log
 uploads/*
 !uploads/.gitkeep
+data/dynamic_raw/
 
 template/
 .vscode/

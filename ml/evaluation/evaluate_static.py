@@ -154,7 +154,7 @@ def evaluate_model_on_dataset(
     model.eval()
     model.to(device)
 
-    if isinstance(dataset, StaticSignDataset):
+    if isinstance(dataset, torch.utils.data.Dataset):
         loader = torch.utils.data.DataLoader(dataset, batch_size=64, shuffle=False)
     else:
         loader = dataset

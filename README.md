@@ -11,7 +11,7 @@ A real-time bilingual **American Sign Language (ASL)** and **Indian Sign Languag
    - 🇮🇳 **Indian Sign Language (ISL)**: Bimanual two-handed 228-dimensional feature pipeline (109 Primary Hand + 109 Secondary Hand + 10 Inter-hand spatial/contact metrics) following **ISLRTC standards** (Ministry of Social Justice & Empowerment, Govt. of India) covering 26 bimanual alphabets (A–Z), single-handed numerals (0–9), cultural static phrases (*NAMASTE, I LOVE YOU, PEACE, OKAY, THUMBS UP, THUMBS DOWN, STOP*), and dynamic gesture sequences.
    - 🔄 **Real-Time Language Switcher**: Toggle seamlessly between ASL and ISL on the live feed and backend dispatch.
 2. **Dual Input Translation**:
-   - **Live Webcam Translation**: Ultra-low-latency real-time video stream over WebSocket with glowing HUD landmark skeleton overlay, letter accumulator, sentence composer, and Text-To-Speech (TTS).
+   - **Live Webcam Translation**: Ultra-low-latency real-time video stream over WebSocket with glowing HUD landmark skeleton overlay, live multimodal subtitle overlay, letter & token-sequence accumulator, sentence composer, and localized Text-To-Speech (`en-US` for ASL / `en-IN` for ISL) with Replay and Clear controls.
    - **Video File Translation**: Upload pre-recorded sign videos (MP4, WebM, MOV, AVI) for automated frame-by-frame analysis, timestamped interactive transcripts, synchronized subtitle playback, and `.srt`/`.vtt`/`.json`/`.txt` export.
 3. **Universal Person-Invariant Recognition Engine & Temporal Stabilization**:
    - 📐 **Self-Phalange Bone Ratio Normalization**: Each finger's straightness and extension ratio is computed relative to its own cumulative phalange bone chain ($\text{extension} = \|\mathbf{p}_{\text{TIP}} - \mathbf{p}_{\text{MCP}}\| / \sum \text{phalange segments}$), replacing fragile palm-to-finger assumptions.
@@ -134,8 +134,11 @@ python stop.py
 ## 📡 API Reference
 
 - `GET /api/status` - System health check, loaded static MLP checkpoints (`ml_models_loaded`), and supported languages (`["ASL", "ISL"]`).
-- `POST /api/predict-frame` - Single-frame base64 image landmark extraction and sign prediction supporting `language: "ASL" | "ISL"` and `recognition_mode: "hybrid" | "mlp" | "heuristic"` (with `ml_prediction` telemetry).
-- `WS /ws/live-stream` - Bi-directional real-time WebSocket for live camera streaming supporting runtime `{"type": "config", "language": "ASL" | "ISL", "recognition_mode": "..."}` updates.
+- `POST /api/predict-frame` - Single-frame base64 image landmark extraction and sign prediction supporting `language: "ASL" | "ISL"`, `recognition_mode: "hybrid" | "mlp" | "heuristic"`, and optional `session_id` (returning `ml_prediction`, `token_sequence`, `sequence_texts`, and `processed_sentence` telemetry).
+- `WS /ws/live-stream` - Bi-directional real-time WebSocket for live camera streaming supporting runtime `{"type": "config", "language": "ASL" | "ISL", "recognition_mode": "..."}` updates, `{"type": "clear_sequence"}` resets, and per-session `SequenceBuffer` + `SentenceProcessor` updates.
+- `POST /api/process-sequence` - Normalizes raw ASL/ISL token sequences into grammatical English sentences (`language`, `token_count`, `normalized_tokens`, `token_texts`, `sentence`).
+- `POST /api/sequence/clear` - Clears and resets the active session `SequenceBuffer` for a REST prediction session.
+- `GET /api/sequence/{session_id}` - Inspects current buffered NLP tokens and processed sentence for a session.
 - `POST /api/upload-video` - Uploads a video file and triggers asynchronous processing.
 - `GET /api/video-status/{job_id}` - Polls video processing progress (0% - 100%).
 - `GET /api/video-result/{job_id}` - Retrieves timestamped translation segments, sentence transcripts, and subtitles.
@@ -162,11 +165,13 @@ unmute/
 │   ├── gesture_trainer.py    # Live k-NN custom gesture recorder & trainer
 │   └── video_processor.py    # Offline video processing & keyframe subtitle pipeline
 ├── nlp/                      # Structured sign token & sentence formation layer
+│   ├── __init__.py           # Exported NLP contracts, normalizers, processor & mock harness
 │   ├── token_schema.py       # Dual-language Token contract (ASL / ISL)
 │   ├── token_normalizer.py   # Lexicon normalization & synonym mapping
 │   ├── sequence_buffer.py    # Confidence filtering & duplicate token suppression
 │   ├── grammar_rules.py      # Deterministic ASL Topic-Comment & ISL SOV rules
 │   ├── sentence_processor.py # Capitalization, punctuation & phrase formatting
+│   ├── mock_generator.py     # Deterministic ASL/ISL synthetic mock token stream test harness
 │   └── vocabulary.py         # Controlled pronouns, time markers & verb conjugations
 ├── ml/                       # Machine Learning foundation & static recognition
 │   ├── data/                 # Data preparation, labels, and PyTorch datasets
@@ -176,10 +181,14 @@ unmute/
 │   │   └── augmentations.py  # Geometric jitter, scale perturbation, and channel dropout
 │   ├── models/               # PyTorch neural network architectures
 │   │   └── static_mlp.py     # StaticASL_MLP and StaticISL_MLP with ResidualBlock skip connections
-│   ├── dynamic/              # Track A dynamic sequence foundation (Contributor 1 co-ownership)
-│   │   ├── __init__.py       # Exported sequence prep & PyTorch DataLoader abstractions
+│   ├── dynamic/              # Track A dynamic sequence ML pipeline (Contributor 1 co-ownership)
+│   │   ├── __init__.py       # Exported sequence prep, DynamicSignLSTM & DataLoader abstractions
 │   │   ├── sequence_preparation.py # T=30 invariant feature extraction, WLASL filter & zero-leakage video splits
-│   │   └── dataset.py        # DynamicSequenceDataset & create_dynamic_dataloaders ((B, 30, 109/228))
+│   │   ├── prepare_dynamic_dataset.py # WLASL direct clip ingestion + multi-profile kinematic dataset generator
+│   │   ├── dataset.py        # DynamicSequenceDataset & create_dynamic_dataloaders ((B, 30, 109/228))
+│   │   ├── dynamic_lstm.py   # Bidirectional 2-layer DynamicSignLSTM for ASL (109) & ISL (228)
+│   │   ├── train_dynamic.py  # Dynamic LSTM training CLI with temporal jitter, weighting & early stopping
+│   │   └── evaluate_dynamic.py # Held-out evaluation, confusion matrices & 4-profile signer invariance benchmark
 │   ├── training/             # Training & optimization pipelines
 │   │   └── train_static.py   # Modular PyTorch training CLI with early stopping and augmentation
 │   ├── inference/            # Decoupled runtime static inference & hysteresis stabilization
@@ -202,18 +211,28 @@ unmute/
 │   ├── asl_rf_model.joblib   # Legacy Random Forest baseline model (109 features)
 │   ├── asl_static_mlp.pt     # Trained PyTorch ASL Static MLP checkpoint (133,417 params)
 │   ├── isl_static_mlp.pt     # Trained PyTorch ISL Static MLP checkpoint (525,100 params)
-│   ├── asl_training_history.json # ASL optimization history log
-│   ├── isl_training_history.json # ISL optimization history log
+│   ├── asl_training_history.json # ASL static optimization history log
+│   ├── isl_training_history.json # ISL static optimization history log
+│   ├── asl_dynamic_lstm.pt   # Trained PyTorch ASL Dynamic LSTM checkpoint (644,615 params)
+│   ├── isl_dynamic_lstm.pt   # Trained PyTorch ISL Dynamic LSTM checkpoint (766,471 params)
+│   ├── asl_dynamic_training_history.json # ASL dynamic LSTM optimization history
+│   ├── isl_dynamic_training_history.json # ISL dynamic LSTM optimization history
 │   ├── hand_landmarker.task  # MediaPipe HandLandmarker model asset
 │   └── gesture_recognizer.task # MediaPipe GestureRecognizer asset
 ├── reports/                  # Generated evaluation reports, benchmarks & handover docs
-│   ├── asl_evaluation_report.json   # ASL classification metrics breakdown
-│   ├── asl_confusion_matrix.png     # High-resolution ASL confusion matrix heatmap
-│   ├── isl_evaluation_report.json   # ISL classification metrics breakdown
-│   ├── isl_confusion_matrix.png     # High-resolution ISL confusion matrix heatmap
+│   ├── asl_evaluation_report.json   # ASL static classification metrics breakdown
+│   ├── asl_confusion_matrix.png     # High-resolution ASL static confusion matrix heatmap
+│   ├── isl_evaluation_report.json   # ISL static classification metrics breakdown
+│   ├── isl_confusion_matrix.png     # High-resolution ISL static confusion matrix heatmap
+│   ├── asl_dynamic_evaluation_report.json # ASL DynamicSignLSTM test metrics
+│   ├── asl_dynamic_confusion_matrix.png   # ASL DynamicSignLSTM confusion matrix heatmap
+│   ├── isl_dynamic_evaluation_report.json # ISL DynamicSignLSTM test metrics
+│   ├── isl_dynamic_confusion_matrix.png   # ISL DynamicSignLSTM confusion matrix heatmap
+│   ├── dynamic_signer_invariance_report.json # 4-profile signer-invariance & CPU latency results
 │   ├── model_comparison_report.json # Robustness testing and legacy baseline comparison
 │   ├── week7_integration_benchmark.json # Live parity, CPU latency & diverse geometry results
 │   ├── dynamic_dataset_strategy.md # Track A dynamic vocabulary, WLASL survey & T=30 split spec
+│   ├── track_a_handover.md   # Contributor 1 Track A handover & Track B checkpoint interface guide
 │   ├── deep_code_analysis_report.md # Whitebox/blackbox bug-hunt, fixes & CPU optimization report
 │   └── contributor_1_handover.md    # Formal 13-point Contributor 1 final handover report
 ├── tests/                    # Automated pytest test suite
@@ -228,6 +247,9 @@ unmute/
 │   ├── test_integration_e2e.py # Parity, CPU latency, hysteresis smoother & WS E2E tests
 │   ├── test_nlp_week2.py     # Structured Token & SequenceBuffer unit tests
 │   ├── test_nlp_week3.py     # ASL/ISL grammar engine & subtitle export tests
+│   ├── test_mock_generator.py # Synthetic ASL/ISL mock token generator tests
+│   ├── test_nlp_week4.py     # /api/process-sequence & session SequenceBuffer integration tests
+│   ├── test_speech_alignment.py # Frontend speech synthesis, subtitle, replay & locale tests
 │   ├── test_full_system_audit.py # Exhaustive 10-domain full-system audit suite
 │   └── test_deep_blackbox_whitebox.py # Deep blackbox, whitebox, fuzz, concurrency & OPT suite
 ├── agent/                    # Contributor documentation, master plans, and audit reports
@@ -297,7 +319,16 @@ To evaluate noise resilience, ISL single-hand fallback retention, legacy RF comp
 python -m ml.evaluation.robustness_test --output reports/model_comparison_report.json
 python -m ml.evaluation.integration_benchmark --output reports/week7_integration_benchmark.json
 ```
-Findings are exported to `reports/model_comparison_report.json` and `reports/week7_integration_benchmark.json` *(note: current `.pt` checkpoints reflect synthetic benchmark splits; see `reports/contributor_1_handover.md` for full honest status vs real Kaggle/ISLRTC retraining)*.
+Findings are exported to `reports/model_comparison_report.json` and `reports/week7_integration_benchmark.json` *(note: current static `.pt` checkpoints reflect synthetic benchmark splits; see `reports/contributor_1_handover.md` for full honest status vs real Kaggle/ISLRTC retraining)*.
+
+### Dynamic Sequence ML Pipeline (Track A — `ml/dynamic/`)
+To prepare T=30 zero-leakage dynamic splits (real WLASL `.mp4` clips + kinematic sequences), train bidirectional `DynamicSignLSTM` models (`ASL` 109-dim / `ISL` 228-dim), and run held-out + 4-profile signer-invariance evaluation:
+```bash
+python -m ml.dynamic.prepare_dynamic_dataset --language ALL --fetch-wlasl --output-dir data
+python -m ml.dynamic.train_dynamic --language ALL --epochs 40 --patience 8
+python -m ml.dynamic.evaluate_dynamic --language ALL --with-signer-benchmark
+```
+See [`reports/track_a_handover.md`](reports/track_a_handover.md) for actual evaluation metrics, provenance breakdown (`15` ASL / `20` ISL real WLASL clips + `336` kinematic sequences per language), and downstream Track B loading instructions.
 
 ---
 
