@@ -171,6 +171,15 @@ def test_dynamic_lstm_forward_backward_and_checkpoint_roundtrip(tmp_path):
         restored = DynamicSignLSTM.load_checkpoint(str(ckpt))
         assert torch.allclose(model.predict_proba(xb), restored.predict_proba(xb), atol=1e-5)
 
+        if torch.cuda.is_available():
+            cuda_device = torch.device("cuda")
+            restored_cuda = DynamicSignLSTM.load_checkpoint(str(ckpt), map_location=cuda_device)
+            assert next(restored_cuda.parameters()).device.type == "cuda"
+            cuda_probs = restored_cuda.predict_proba(xb.to(cuda_device))
+            assert cuda_probs.device.type == "cuda"
+            assert torch.allclose(probs_batch := model.predict_proba(xb), cuda_probs.cpu(), atol=1e-5)
+            assert probs_batch.shape == (4, 7)
+
         with pytest.raises(ValueError, match="Expected feature dim"):
             restored(torch.zeros((2, 30, dim + 1)))
 
