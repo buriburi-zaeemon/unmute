@@ -1,0 +1,228 @@
+{
+  "metadata": {
+    "timestamp_utc": "2026-12-02T16:44:11.421523+00:00",
+    "seed": 42,
+    "scope": "controlled_multi_environment_system_robustness"
+  },
+  "provenance_and_limits": "Evaluates controlled OpenCV image lighting/clutter transforms, canonical hand geometry scaling/rotation, Gaussian landmark jitter, and simulated ISL inter-hand occlusion trajectories. Live multi-person webcam field trials remain out-of-band manual QA.",
+  "distance_orientation_and_users": {
+    "user_hand_profiles": {
+      "evaluation_scope": "synthetic_canonical_hand_proportions",
+      "overall_accuracy": 1.0,
+      "profiles": {
+        "standard": {
+          "passed": 5,
+          "total": 5,
+          "accuracy": 1.0,
+          "failed_details": []
+        },
+        "slender_long_fingers": {
+          "passed": 5,
+          "total": 5,
+          "accuracy": 1.0,
+          "failed_details": []
+        },
+        "broad_short_fingers": {
+          "passed": 5,
+          "total": 5,
+          "accuracy": 1.0,
+          "failed_details": []
+        },
+        "child_small_scale": {
+          "passed": 5,
+          "total": 5,
+          "accuracy": 1.0,
+          "failed_details": []
+        }
+      }
+    },
+    "camera_distances": {
+      "far_0.55x": {
+        "scale": 0.55,
+        "passed": 5,
+        "total": 5,
+        "accuracy": 1.0
+      },
+      "nominal_1.00x": {
+        "scale": 1.0,
+        "passed": 5,
+        "total": 5,
+        "accuracy": 1.0
+      },
+      "close_1.45x": {
+        "scale": 1.45,
+        "passed": 5,
+        "total": 5,
+        "accuracy": 1.0
+      }
+    },
+    "orientation_roll": {
+      "roll_-30_deg": {
+        "degrees": -30,
+        "feature_cosine_similarity": 1.0,
+        "classifier_accuracy": 1.0
+      },
+      "roll_-15_deg": {
+        "degrees": -15,
+        "feature_cosine_similarity": 1.0,
+        "classifier_accuracy": 1.0
+      },
+      "roll_+0_deg": {
+        "degrees": 0,
+        "feature_cosine_similarity": 1.0,
+        "classifier_accuracy": 1.0
+      },
+      "roll_+15_deg": {
+        "degrees": 15,
+        "feature_cosine_similarity": 1.0,
+        "classifier_accuracy": 1.0
+      },
+      "roll_+30_deg": {
+        "degrees": 30,
+        "feature_cosine_similarity": 1.0,
+        "classifier_accuracy": 1.0
+      }
+    },
+    "mlp_scale_and_tremor": {
+      "scale_invariance": {
+        "scale_0.70": {
+          "max_feature_drift": 0.0,
+          "matches_base_prediction": true
+        },
+        "scale_1.00": {
+          "max_feature_drift": 0.0,
+          "matches_base_prediction": true
+        },
+        "scale_1.35": {
+          "max_feature_drift": 1e-06,
+          "matches_base_prediction": true
+        }
+      },
+      "gaussian_tremor_agreement": {
+        "sigma_0.00": {
+          "agreement_rate": 1.0,
+          "trials": 25
+        },
+        "sigma_0.01": {
+          "agreement_rate": 0.84,
+          "trials": 25
+        },
+        "sigma_0.02": {
+          "agreement_rate": 0.8,
+          "trials": 25
+        },
+        "sigma_0.05": {
+          "agreement_rate": 0.64,
+          "trials": 25
+        }
+      }
+    }
+  },
+  "lighting_and_backgrounds": {
+    "image_pipeline_regimes": {
+      "nominal_clean": {
+        "decoded_shape": [
+          240,
+          320,
+          3
+        ],
+        "mean_luma": 96.26,
+        "extractor_ok": true,
+        "has_hands": false,
+        "hands_detected": 0,
+        "extract_ms": 12.9123
+      },
+      "low_light_dim": {
+        "decoded_shape": [
+          240,
+          320,
+          3
+        ],
+        "mean_luma": 11.18,
+        "extractor_ok": true,
+        "has_hands": false,
+        "hands_detected": 0,
+        "extract_ms": 13.1452
+      },
+      "bright_overexposed_glare": {
+        "decoded_shape": [
+          240,
+          320,
+          3
+        ],
+        "mean_luma": 224.47,
+        "extractor_ok": true,
+        "has_hands": false,
+        "hands_detected": 0,
+        "extract_ms": 12.5748
+      },
+      "cluttered_background": {
+        "decoded_shape": [
+          240,
+          320,
+          3
+        ],
+        "mean_luma": 114.02,
+        "extractor_ok": true,
+        "has_hands": false,
+        "hands_detected": 0,
+        "extract_ms": 11.1437
+      },
+      "pure_noise_no_hand": {
+        "decoded_shape": [
+          240,
+          320,
+          3
+        ],
+        "mean_luma": 127.19,
+        "extractor_ok": true,
+        "has_hands": false,
+        "hands_detected": 0,
+        "extract_ms": 13.5758
+      }
+    },
+    "clutter_zero_false_positives": true,
+    "landmark_jitter_resilience": {
+      "sigma_0.000": {
+        "sigma": 0.0,
+        "trials": 40,
+        "retention_accuracy": 1.0
+      },
+      "sigma_0.005": {
+        "sigma": 0.005,
+        "trials": 40,
+        "retention_accuracy": 1.0
+      },
+      "sigma_0.012": {
+        "sigma": 0.012,
+        "trials": 40,
+        "retention_accuracy": 1.0
+      },
+      "sigma_0.020": {
+        "sigma": 0.02,
+        "trials": 40,
+        "retention_accuracy": 0.95
+      }
+    }
+  },
+  "isl_interhand_occlusion": {
+    "bimanual_frames_processed": 6,
+    "single_hand_fallback_frames": 2,
+    "all_228d_vectors_finite": true,
+    "smoother_transient_dropout_grace_preserved": true,
+    "boundary_false_flushes_under_transient_glitch": 0,
+    "final_smoother_label": "UNKNOWN",
+    "buffered_sequence_texts": [
+      "NAMASTE"
+    ],
+    "isl_sentence_formed": "Namaste."
+  },
+  "summary": {
+    "user_profile_accuracy": 1.0,
+    "distance_nominal_accuracy": 1.0,
+    "clutter_zero_false_positives": true,
+    "all_228d_occlusion_vectors_finite": true,
+    "smoother_dropout_grace_preserved": true,
+    "boundary_false_flushes": 0
+  }
+}
