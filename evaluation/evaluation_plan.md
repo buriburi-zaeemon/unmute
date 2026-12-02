@@ -15,7 +15,7 @@
 | **CPU System Latency, FPS & Memory (`7.1`)** | Stage & E2E latency (`mean`, `p50`, `p95`, `p99`, `max` ms vs `<= 25 ms` budget), Estimated FPS, `tracemalloc` Peak KB & OS Process RSS MiB | [`evaluation/system_metrics.py`](system_metrics.py) -> `reports/system_metrics_report.json` | Contributor 3 (+ Track B `#17`) | Deterministic synthetic 21-point / 42-point kinematic streams + live checkpoints |
 | **Continuous WS & 3D FPS (`7.2`)** | End-to-end WebSocket round-trip (`<= 30 ms`) on port `8505`; Three.js WebGL pause/resume context reuse across tab switches | [`evaluation/ws_benchmark.py`](ws_benchmark.py) -> `reports/ws_latency_report.json` (`uvicorn` + `websockets` + Node probe) | Contributor 3 | Live FastAPI backend on `127.0.0.1:8505` streaming binary frames across ASL & ISL |
 | **Multi-Environment Robustness (`7.3`)** | Diverse hand proportions, camera distances (`0.55x..1.45x`), `-30..+30 deg` roll, dim/glare/clutter OpenCV regimes, landmark jitter, and ISL inter-hand occlusion grace continuity | [`evaluation/robustness_suite.py`](robustness_suite.py) -> `reports/robustness_suite_report.json` & `ml/evaluation/integration_benchmark.py` | C1 (proportions) / C3 (multi-env & ISL occlusion) | Controlled environment frames, canonical hand poses, and multi-user live webcam QA |
-| **Sentence-Level Semantic Fidelity (`7.4`)** | Grammar precision, time-tense conjugation (ASL), SOV-to-SVO reordering (ISL), zero hallucination | Curated ASL & ISL scenario suite (`SentenceProcessor`, `BoundarySequenceBuffer`, `MockTokenGenerator`) | Contributor 3 | Annotated token sequences mapped to expected fluent English sentences |
+| **Sentence-Level Semantic Fidelity (`7.4`)** | Exact match rate, strict-mode noise invariance, concept preservation, and zero-hallucination rate across controlled ASL/ISL sequences | [`evaluation/semantic_fidelity.py`](semantic_fidelity.py) -> `reports/semantic_fidelity_report.json` | Contributor 3 | Curated ASL Topic-Comment, ISL SOV, and Track B dynamic/compound sequences + `/api/process-sequence` |
 
 ---
 
@@ -43,7 +43,10 @@
   - **Users, Distances & Orientations**: **`100%`** (`5/5`) across `standard`, `slender_long_fingers`, `broad_short_fingers`, and `child_small_scale` hand profiles, `0.55x..1.45x` distance scaling, and `-30..+30 deg` roll (`1.0` feature cosine similarity); MLP distance scale agreement **`100%`** (`0.0..1e-6` feature drift).
   - **Lighting & Background Clutter**: Clean (`luma=96.26`), dim (`luma=11.18`), overexposed glare (`luma=224.47`), cluttered BGR noise, and pure-noise no-hand frames processed crash-free (`11.14–13.58 ms`) with **`0` false positives**; heuristic landmark jitter retention `100%` up to `sigma=0.012` and **`95%`** at `sigma=0.020`.
   - **Bimanual ISL Inter-Hand Occlusion**: `6` bimanual + `2` single-hand fallback frames processed cleanly with finite `228`-dim vectors, transient missing-hand dropout grace preserved by `TemporalHysteresisSmoother`, **`0` false flushes** in `BoundarySequenceBuffer`, and fluent output (`"Namaste."`).
-- **Software Pipeline Correctness Separation (`6.4`)**: `pytest -m "not model_eval"` (`95` tests) and full `pytest tests/ -v` (`146` tests prior to 7.3 tests) verified in [`reports/week6_test_separation.md`](../reports/week6_test_separation.md).
+- **Sub-task 7.4 — Sentence-Level Semantic Fidelity Evaluation (`evaluation/semantic_fidelity.py`)** ([`reports/semantic_fidelity_report.json`](../reports/semantic_fidelity_report.json)):
+  - **Controlled Vocabulary Fidelity (`14` scenarios: `8` ASL + `6` ISL)**: **Exact match `1.0000`**, **Strict-mode noise invariance `1.0000`**, **Concept preservation `1.0000`**, **Hallucination rate `0.0000`** across `BoundarySequenceBuffer`, strict `SequenceBuffer`, `MockTokenGenerator(include_noise=True)`, and `POST /api/process-sequence`.
+  - **Out-of-Scope Fallback Check**: Verified non-lexicon token combinations (`YESTERDAY CAT SLEEP`, `WHAT HOME WATER`) emit deterministic outputs with **`0` hallucinated words** (`out_of_scope_hallucination_detected = false`).
+- **Software Pipeline Correctness Separation (`6.4`)**: `pytest -m "not model_eval"` (`95` tests) and full `pytest tests/ -v` verified in [`reports/week6_test_separation.md`](../reports/week6_test_separation.md).
 
 ### B. Implemented but Not Fully Evaluated
 
@@ -52,5 +55,16 @@
 
 ### C. Planned but Incomplete
 
-- **Sub-task 7.4 — Sentence-Level Semantic Fidelity Evaluation**: Quantitative pass-rate report across controlled ASL (Topic-Comment) and ISL (SOV + cultural greetings) token sequences vs. expected English references.
 - **Week 8 (`8.1–8.4`)**: Full release validation checklist, [`reports/final_evaluation_report.md`](../reports/final_evaluation_report.md), and [`README.md`](../README.md) final synchronization.
+
+---
+
+## 3. Pause-and-Report Checkpoint — End of Week 7
+
+1. **Evaluation framework completed**: `evaluation/system_metrics.py` (`7.1`), `evaluation/ws_benchmark.py` (`7.2`), `evaluation/robustness_suite.py` (`7.3`), `evaluation/semantic_fidelity.py` (`7.4`), and `evaluation/evaluation_plan.md`.
+2. **Actual metrics collected for ASL & ISL**: CPU latency/FPS/RSS (`reports/system_metrics_report.json`), live port `8505` WebSocket RTT + WebGL tab audit (`reports/ws_latency_report.json`), controlled multi-environment robustness (`reports/robustness_suite_report.json`), and 14-scenario semantic fidelity (`reports/semantic_fidelity_report.json`).
+3. **Metrics still unavailable**: Large-scale real-world webcam classification accuracy (`StaticASL_MLP` / `StaticISL_MLP` / `DynamicSignLSTM` live wild datasets) and multi-human lighting field trial recordings — external Kaggle/ISLRTC retraining and physical webcam QA remain outside synthetic splits.
+4. **System-level latency & FPS (ASL vs ISL)**: On CPU (`100` iters), ASL E2E **P95 `12.238 ms` (`100 FPS`)** vs ISL bimanual E2E **P95 `20.054 ms` (`58 FPS`)**; over live TCP loopback `ws://127.0.0.1:8505/ws/live-stream` (`60` frames), ASL **P95 `5.9492 ms` (`188 FPS`)** vs ISL bimanual **P95 `7.1795 ms` (`168 FPS`)**, both well inside the `<= 30.0 ms` WS SLA.
+5. **Robustness results**: `100%` canonical hand proportion/distance/roll retention, `0` background clutter false positives across dim (`11.18` luma) to glare (`224.47` luma), `95%` classifier retention at `sigma=0.020` landmark noise, and `0` false sequence flushes during ISL 2nd-hand occlusion & transient `<0.6s` dropouts.
+6. **Sentence-level evaluation results**: `100%` (`14/14`) exact match, noise invariance, concept preservation, and `0%` hallucination across controlled ASL Topic-Comment & ISL SOV sequences after unifying strict `TokenNormalizer` lexicons (`_CONTROLLED_NLP_WORDS`) with `nlp/vocabulary.py`.
+7. **Limitations discovered**: Fixed strict-lexicon sync gap during 7.4 development (resolved in `nlp/token_normalizer.py`); NLP translation remains strictly rule-based over controlled vocabulary; live ML checkpoints trained on synthetic/kinematic + partial WLASL splits.

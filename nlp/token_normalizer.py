@@ -5,6 +5,14 @@ Handles case normalization, synonym resolution, handshape alias mapping, and dua
 
 from typing import Dict, Optional, Set
 from nlp.token_schema import Token
+from nlp.vocabulary import (
+    ALL_TIME_MARKERS,
+    NOUN_OBJECTS,
+    PHRASE_MAP,
+    PRONOUN_MAP,
+    QUESTION_WORDS,
+    VERB_CONJUGATIONS,
+)
 
 # Synonym and greeting mappings
 SYNONYM_MAP: Dict[str, str] = {
@@ -33,7 +41,16 @@ ALIAS_MAP: Dict[str, str] = {
     "STOP": "5",
 }
 
-# ASL Lexicon (Static letters, numbers, key phrases)
+_CONTROLLED_NLP_WORDS: Set[str] = (
+    ALL_TIME_MARKERS
+    | set(PRONOUN_MAP.keys())
+    | set(VERB_CONJUGATIONS.keys())
+    | (set(PHRASE_MAP.keys()) - {"NAMASTE"})
+    | QUESTION_WORDS
+    | NOUN_OBJECTS
+)
+
+# ASL Lexicon (Static letters, numbers, key phrases, controlled grammar words)
 ASL_LEXICON: Set[str] = {
     # Letters (A-Z)
     "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
@@ -44,9 +61,9 @@ ASL_LEXICON: Set[str] = {
     "HELLO", "THANK YOU", "PLEASE", "SORRY", "YES", "NO", "GOODBYE",
     "I LOVE YOU", "PEACE", "OKAY", "STOP", "HELP", "HOME", "GO", "WATER",
     "YESTERDAY", "TODAY", "TOMORROW", "NAME", "ME", "YOU", "WE", "THEY",
-}
+} | _CONTROLLED_NLP_WORDS
 
-# ISL Lexicon (Bimanual static phrases, full alphabet, numbers, cultural greetings)
+# ISL Lexicon (Bimanual static phrases, full alphabet, numbers, cultural greetings, controlled grammar words)
 ISL_LEXICON: Set[str] = {
     # Letters (A-Z, full bimanual & 1-hand representations)
     "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
@@ -57,7 +74,7 @@ ISL_LEXICON: Set[str] = {
     "NAMASTE", "HELLO", "THANK YOU", "PLEASE", "SORRY", "YES", "NO",
     "GOODBYE", "I LOVE YOU", "PEACE", "OKAY", "STOP", "THUMBS UP",
     "THUMBS DOWN", "HELP", "HOME", "GO", "WATER", "NAME", "ME", "YOU", "WE",
-}
+} | _CONTROLLED_NLP_WORDS
 
 
 class TokenNormalizer:

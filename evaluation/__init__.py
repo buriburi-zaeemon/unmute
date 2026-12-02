@@ -24,8 +24,17 @@ _ROBUSTNESS_EXPORTS = (
     "evaluate_lighting_and_backgrounds",
     "run_multi_environment_robustness",
 )
+_SEMANTIC_EXPORTS = (
+    "evaluate_out_of_scope_boundaries",
+    "evaluate_sentence_semantic_fidelity",
+)
 
-__all__ = list(_SYSTEM_METRICS_EXPORTS) + list(_WS_BENCHMARK_EXPORTS) + list(_ROBUSTNESS_EXPORTS)
+__all__ = (
+    list(_SYSTEM_METRICS_EXPORTS)
+    + list(_WS_BENCHMARK_EXPORTS)
+    + list(_ROBUSTNESS_EXPORTS)
+    + list(_SEMANTIC_EXPORTS)
+)
 
 
 def __getattr__(name: str) -> Any:
@@ -37,5 +46,8 @@ def __getattr__(name: str) -> Any:
         return getattr(module, name)
     if name in _ROBUSTNESS_EXPORTS:
         module = import_module(".robustness_suite", __name__)
+        return getattr(module, name)
+    if name in _SEMANTIC_EXPORTS:
+        module = import_module(".semantic_fidelity", __name__)
         return getattr(module, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
