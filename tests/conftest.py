@@ -25,6 +25,7 @@ MODULE_DEFAULT_CATEGORY: Dict[str, str] = {
     "test_integration_e2e.py": "integration",
     "test_dynamic_integration.py": "integration",
     "test_full_system_audit.py": "integration",
+    "test_system_metrics.py": "integration",
     "test_deep_blackbox_whitebox.py": "unit",
     "test_ml_data.py": "model_eval",
     "test_static_mlp.py": "model_eval",
